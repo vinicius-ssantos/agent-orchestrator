@@ -1,0 +1,558 @@
+{
+    "milestones":  [
+                       {
+                           "id":  "AO-M0",
+                           "title":  "Fundação, arquitetura e contratos",
+                           "change":  "define-orchestrator-contract",
+                           "deps":  [
+
+                                    ],
+                           "conditional":  "",
+                           "number":  1
+                       },
+                       {
+                           "id":  "AO-M1",
+                           "title":  "Motor durável de objetivos e tarefas",
+                           "change":  "deliver-durable-goal-runtime",
+                           "deps":  [
+                                        "AO-M0"
+                                    ],
+                           "conditional":  "",
+                           "number":  2
+                       },
+                       {
+                           "id":  "AO-M2",
+                           "title":  "Admissão, isolamento e contratos de execução",
+                           "change":  "define-executor-admission",
+                           "deps":  [
+                                        "AO-M0",
+                                        "AO-M1"
+                                    ],
+                           "conditional":  "",
+                           "number":  3
+                       },
+                       {
+                           "id":  "AO-M3",
+                           "title":  "Primeiro executor SDK homologado",
+                           "change":  "qualify-first-sdk-executor",
+                           "deps":  [
+                                        "AO-M2"
+                                    ],
+                           "conditional":  "",
+                           "number":  4
+                       },
+                       {
+                           "id":  "AO-M4",
+                           "title":  "Segundo SDK ou alternativa de integração",
+                           "change":  "qualify-alternative-sdk",
+                           "deps":  [
+                                        "AO-M3"
+                                    ],
+                           "conditional":  "Opcional; decisão NO-GO/ADIAR legítima.",
+                           "number":  5
+                       },
+                       {
+                           "id":  "AO-M5",
+                           "title":  "Executores determinísticos e modelos locais",
+                           "change":  "deliver-local-executors",
+                           "deps":  [
+                                        "AO-M2"
+                                    ],
+                           "conditional":  "",
+                           "number":  6
+                       },
+                       {
+                           "id":  "AO-M6",
+                           "title":  "Economic Model Router",
+                           "change":  "deliver-economic-router",
+                           "deps":  [
+                                        "AO-M2",
+                                        "AO-M3"
+                                    ],
+                           "conditional":  "",
+                           "number":  7
+                       },
+                       {
+                           "id":  "AO-M7",
+                           "title":  "Planejamento adaptativo com Spring AI",
+                           "change":  "deliver-adaptive-task-planner",
+                           "deps":  [
+                                        "AO-M1",
+                                        "AO-M2"
+                                    ],
+                           "conditional":  "",
+                           "number":  8
+                       },
+                       {
+                           "id":  "AO-M8",
+                           "title":  "Coordenação multiagente e revisão",
+                           "change":  "deliver-multiagent-qualification",
+                           "deps":  [
+                                        "AO-M3",
+                                        "AO-M6",
+                                        "AO-M7"
+                                    ],
+                           "conditional":  "",
+                           "number":  9
+                       },
+                       {
+                           "id":  "AO-M9",
+                           "title":  "Integração com Knowledge Engine",
+                           "change":  "integrate-knowledge-engine",
+                           "deps":  [
+                                        "AO-M2",
+                                        "AO-M7"
+                                    ],
+                           "conditional":  "Contrato KE qualificado; não bloqueia piloto AO.",
+                           "number":  10
+                       },
+                       {
+                           "id":  "AO-M10",
+                           "title":  "Integração com ferramentas de engenharia",
+                           "change":  "integrate-engineering-tools",
+                           "deps":  [
+                                        "AO-M2",
+                                        "AO-M3"
+                                    ],
+                           "conditional":  "",
+                           "number":  11
+                       },
+                       {
+                           "id":  "AO-M11",
+                           "title":  "Ciclo autônomo e qualificado de PRs",
+                           "change":  "deliver-qualified-pr-lifecycle",
+                           "deps":  [
+                                        "AO-M8",
+                                        "AO-M10"
+                                    ],
+                           "conditional":  "",
+                           "number":  12
+                       },
+                       {
+                           "id":  "AO-M12",
+                           "title":  "Recuperação e continuidade de objetivos",
+                           "change":  "qualify-goal-continuity",
+                           "deps":  [
+                                        "AO-M1",
+                                        "AO-M6",
+                                        "AO-M11"
+                                    ],
+                           "conditional":  "",
+                           "number":  13
+                       },
+                       {
+                           "id":  "AO-M13",
+                           "title":  "Coordenação multirrepositório",
+                           "change":  "deliver-multi-repository-coordination",
+                           "deps":  [
+                                        "AO-M11",
+                                        "AO-M12"
+                                    ],
+                           "conditional":  "",
+                           "number":  14
+                       },
+                       {
+                           "id":  "AO-M14",
+                           "title":  "Benchmark e qualificação operacional",
+                           "change":  "qualify-productivity-and-economy",
+                           "deps":  [
+                                        "AO-M11",
+                                        "AO-M12"
+                                    ],
+                           "conditional":  "M9/M13/M5 conforme variantes avaliadas; M4 opcional.",
+                           "number":  15
+                       },
+                       {
+                           "id":  "AO-M15",
+                           "title":  "Dashboard de acompanhamento",
+                           "change":  "deliver-operational-dashboard",
+                           "deps":  [
+                                        "AO-M14"
+                                    ],
+                           "conditional":  "Painel mínimo pode iniciar após M1.",
+                           "number":  16
+                       }
+                   ],
+    "items":  [
+                  {
+                      "id":  "AO-01",
+                      "milestone":  "AO-M0",
+                      "title":  "Inventário e decisão reutilizar/criar",
+                      "priority":  "P0",
+                      "refs":  "SAI-AO-01, WF-AO-01; AO-E01",
+                      "scope":  "Inventariar AES experiments/goal-control, WorkflowEngine, Workspace, Gateway, Git Authority e contratos. Comparar engine existente e JDBC com evidência; fixar JDK/Boot/BOM e licenças. Não importar runtime sem claim/fencing comprovados.",
+                      "accept":  "Matriz de responsabilidade, teste de compatibilidade compilado, ADR e disposição por componente; snapshot/versões e gaps rastreados.",
+                      "number":  1
+                  },
+                  {
+                      "id":  "AO-02",
+                      "milestone":  "AO-M0",
+                      "title":  "ADRs de fronteiras, threat model e governança",
+                      "priority":  "P0",
+                      "refs":  "SAI-AO-01; A-Q21",
+                      "scope":  "Definir cinco planos, escopo de autoridade, isolamento, autenticação, orçamento, egress, autonomia e rollback. SDKs ficam atrás de ExecutorPort, não dentro do planner.",
+                      "accept":  "Threat model e ADRs sem duplicar AES/Gateway/KE; testes de arquitetura e policy fixtures; nenhum gate humano adicional nem permissão presumida.",
+                      "number":  2
+                  },
+                  {
+                      "id":  "AO-03",
+                      "milestone":  "AO-M0",
+                      "title":  "Contratos Goal/Task/Attempt/Evidence e estados",
+                      "priority":  "P0",
+                      "refs":  "WF-AO-01; A-Q05",
+                      "scope":  "Schemas versionados, objetivo global hierárquico, plano, task, attempt, evidence, journal; estados, IDs e finalização por evidência, não pela declaração do modelo.",
+                      "accept":  "Fixtures de schema, transições e versões; cancelamento, pause/resume, rejeição de estados inválidos e idempotência; nenhum efeito externo.",
+                      "number":  3
+                  },
+                  {
+                      "id":  "AO-04",
+                      "milestone":  "AO-M1",
+                      "title":  "DAG e validação de dependências",
+                      "priority":  "P0",
+                      "refs":  "WF-AO-01; A-Q01",
+                      "scope":  "DAG versionado e seleção determinística de tarefas elegíveis; validar ciclos, dependência ausente e limite de fan-out; invariantes de revisões.",
+                      "accept":  "Rejeitar planos inválidos antes do scheduler; testes de concorrência e determinismo; comparar caminho crítico.",
+                      "number":  4
+                  },
+                  {
+                      "id":  "AO-05",
+                      "milestone":  "AO-M1",
+                      "title":  "Persistência, migrations e invariantes multi-tenant",
+                      "priority":  "P0",
+                      "refs":  "WF-AO-01; AO-E01; A-Q20",
+                      "scope":  "PostgreSQL estado autoritativo, migrações versionadas, isolamento, outbox e rollback. Comparar reutilização WorkflowEngine versus JDBC.",
+                      "accept":  "DB real, migrations up/restore, constraints, concorrência e isolamento; não usar Session API como estado operacional.",
+                      "number":  5
+                  },
+                  {
+                      "id":  "AO-06",
+                      "milestone":  "AO-M1",
+                      "title":  "Claim concorrente, lease e heartbeat",
+                      "priority":  "P0",
+                      "refs":  "WF-AO-01; A-Q02",
+                      "scope":  "Aquisição transacional exclusiva por task/recurso, lease com relógio DB e heartbeat; limitar workers e recursos.",
+                      "accept":  "Dois workers reais disputando task; somente um claim; lease expirado não autoriza efeito externo ambíguo.",
+                      "number":  6
+                  },
+                  {
+                      "id":  "AO-07",
+                      "milestone":  "AO-M1",
+                      "title":  "Fencing, CAS e worker obsoleto",
+                      "priority":  "P0",
+                      "refs":  "WF-AO-01; A-Q03",
+                      "scope":  "Token monotônico de fencing por tentativa/recurso e CAS por versão; validação nas fronteiras que permitem efeitos.",
+                      "accept":  "DB real; worker antigo rejeitado em update e efeito protegido; se destino não aceita fence, reconciliar sem novo writer.",
+                      "number":  7
+                  },
+                  {
+                      "id":  "AO-08",
+                      "milestone":  "AO-M1",
+                      "title":  "Journal, outbox, inbox e deduplicação",
+                      "priority":  "P0",
+                      "refs":  "WF-AO-01; A-Q05",
+                      "scope":  "Persistir eventos e transições atomically, IDs de eventos, replay e ordenação; outbox/inbox e idempotência.",
+                      "accept":  "Testes de replay, eventos fora de ordem, crash após commit, sem duplicar estado/uso; journal sanitizado.",
+                      "number":  8
+                  },
+                  {
+                      "id":  "AO-09",
+                      "milestone":  "AO-M1",
+                      "title":  "Reconciliação de efeitos ambíguos e retries",
+                      "priority":  "P0",
+                      "refs":  "WF-AO-01; A-Q04",
+                      "scope":  "Distinguir execução desconhecida e falha; consultar efeito antes de repetir; retries limitados, backoff e dead letter.",
+                      "accept":  "Crash após efeito externo antes do journal; reconciliação sem duplicar dispatch/PR, limites e cancelamento.",
+                      "number":  9
+                  },
+                  {
+                      "id":  "AO-10",
+                      "milestone":  "AO-M2",
+                      "title":  "ExecutorPort e adaptador determinístico de teste",
+                      "priority":  "P0",
+                      "refs":  "SDK-AO-04; A-Q24",
+                      "scope":  "Contrato start/events/status/cancel/inspect com capacidades e resultado; fake apenas para contrato, executor determinístico sem LLM.",
+                      "accept":  "Testes de eventos, cancelamento, estados desconhecidos e operação sem modelo; nenhum mock como prova SDK.",
+                      "number":  10
+                  },
+                  {
+                      "id":  "AO-11",
+                      "milestone":  "AO-M2",
+                      "title":  "IAM, delegação, catálogo e política fail-closed",
+                      "priority":  "P0",
+                      "refs":  "SAI-AO-06; A-Q06, A-Q10, A-Q21",
+                      "scope":  "Identidade confiável externa, grants por repo/SHA/tool/action; allowlist e revalidação no despacho e egress; credencial por workload.",
+                      "accept":  "Negar token ausente/revogado/expirado e ferramenta não admitida; zero despacho não autorizado, sem bypass.",
+                      "number":  11
+                  },
+                  {
+                      "id":  "AO-12",
+                      "milestone":  "AO-M2",
+                      "title":  "Workspace, sandbox, recursos e egress",
+                      "priority":  "P0",
+                      "refs":  "SAI-AO-06; A-Q11, A-Q12",
+                      "scope":  "Isolar worktrees/processos, rede e credenciais; políticas SDK e tool calling efetivas; controlar hooks, skills, conteúdo não confiável.",
+                      "accept":  "Testes reais de tentativa de escrita fora do workspace, prompt injection, egress, recursos e cleanup próprio; nenhuma alteração compartilhada.",
+                      "number":  12
+                  },
+                  {
+                      "id":  "AO-13",
+                      "milestone":  "AO-M2",
+                      "title":  "Reserva mínima, cancelamento e deadline global",
+                      "priority":  "P0",
+                      "refs":  "ECO-AO-01, SAI-AO-04; A-Q07, A-Q08, A-Q09",
+                      "scope":  "Admissão financeira antes de qualquer execução externa; reserva atômica, deadline, limite de turnos e retries; unknown não é zero.",
+                      "accept":  "Corrida por último orçamento, revogação, cancelamento e excesso; sem fallback pago implícito.",
+                      "number":  13
+                  },
+                  {
+                      "id":  "AO-14",
+                      "milestone":  "AO-M3",
+                      "title":  "Laboratório do primeiro SDK homologado",
+                      "priority":  "P0",
+                      "refs":  "SDK-AO-01, SDK-AO-03; AO-E02",
+                      "scope":  "Qualificar primeiro Codex SDK (ou alternativa homologada), fixar versão, auth oficial, sandbox, sessão, capacidade e uso; verificar suporte programático a goal nativo sem pressupor API.",
+                      "accept":  "Matriz de capacidade e fixtures offline; real somente com autorização/recursos válidos; BLOCKED se ausentes.",
+                      "number":  14
+                  },
+                  {
+                      "id":  "AO-15",
+                      "milestone":  "AO-M3",
+                      "title":  "Adapter real, eventos, resultado, sessão e inspeção",
+                      "priority":  "P0",
+                      "refs":  "SDK-AO-01, SDK-AO-03, SDK-AO-04; A-Q13",
+                      "scope":  "Implementar adapter externo em TypeScript/Python/CLI oficial conforme versão qualificada; normalizar eventos e cancelamento, output/usage, sessão e inspeção.",
+                      "accept":  "Testes de streaming, timeout, crash e cancelamento ambíguo; RECONCILING sem novo escritor; sem transferência de credenciais.",
+                      "number":  15
+                  },
+                  {
+                      "id":  "AO-16",
+                      "milestone":  "AO-M3",
+                      "title":  "E2E do primeiro SDK e benchmark inicial contra /goal",
+                      "priority":  "P0",
+                      "refs":  "SDK-AO-01, SDK-AO-03, SDK-AO-04; AO-E02; GOAL-B01",
+                      "scope":  "Executar tarefa sandbox real com mudança, diff, testes e qualificação; benchmark inicial A /goal nativo versus B AO com mesmo Codex/modelo/base/limites, quando interface suportada.",
+                      "accept":  "Pré-registro antes de holdout; medir tempo/custo/qualidade e intervenção, guardar falhas; não declarar superioridade nem exigir merge automático por smoke.",
+                      "number":  16
+                  },
+                  {
+                      "id":  "AO-17",
+                      "milestone":  "AO-M4",
+                      "title":  "Comparação Codex SDK, App Server, Claude e ACP/A2A",
+                      "priority":  "P1",
+                      "refs":  "SDK-AO-02, SDK-AO-03, SAI-AO-10; AO-E02, AO-E13",
+                      "scope":  "Comparar interfaces oficiais, autenticação, ferramentas, sessão, streaming, observabilidade, sandbox, custos e cancelamento; ACP/A2A se pertinentes.",
+                      "accept":  "Matriz de paridade por capacidade e versão, testes de contrato; NO-GO se não suportado, sem segundo scheduler.",
+                      "number":  17
+                  },
+                  {
+                      "id":  "AO-18",
+                      "milestone":  "AO-M4",
+                      "title":  "Segundo adapter ou decisão fundamentada",
+                      "priority":  "P1",
+                      "refs":  "SDK-AO-02, SDK-AO-03, SDK-AO-04; A-Q14",
+                      "scope":  "Implementar alternativa somente por benefício e autorização; handoff por artefatos versionados, não sessão privada.",
+                      "accept":  "Tarefa e cancelamento reais autorizados, retomada sem duplicação; ou NO-GO/ADIAR documentado; não bloqueia MVP.",
+                      "number":  18
+                  },
+                  {
+                      "id":  "AO-19",
+                      "milestone":  "AO-M5",
+                      "title":  "Executor determinístico e inferência local qualificada",
+                      "priority":  "P1",
+                      "refs":  "SAI-AO-11; AO-E06; A-Q24",
+                      "scope":  "Scripts, Git e OpenRewrite primeiro; Spring AI/Ollama e ONNX candidatos para tarefas simples; preflight RAM/VRAM, modelo/digest e qualidade.",
+                      "accept":  "Comparação determinístico/local/remoto admitido; medir custo e recursos, fallback explícito, operação sem LLM.",
+                      "number":  19
+                  },
+                  {
+                      "id":  "AO-20",
+                      "milestone":  "AO-M6",
+                      "title":  "Ledger, reservas concorrentes e telemetria cumulativa",
+                      "priority":  "P0",
+                      "refs":  "ECO-AO-01, SAI-AO-04; AO-E05; A-Q07, A-Q08",
+                      "scope":  "Ledger durável, reservas e reconciliação de consumo por goal/task/attempt, UsageAccumulator/Advisors e SDK usage; tentativas, reviews e retries incluídos.",
+                      "accept":  "DB real com reserva concorrente, desconhecido conservador, sem dupla cobrança, sem tratar assinatura como API nem uso ausente como zero.",
+                      "number":  20
+                  },
+                  {
+                      "id":  "AO-21",
+                      "milestone":  "AO-M6",
+                      "title":  "Router econômico e escalonamento limitado",
+                      "priority":  "P1",
+                      "refs":  "ECO-AO-01, SAI-AO-03; AO-E04, AO-E06",
+                      "scope":  "Regras determinísticas e histórico de custo por sucesso antes de DecisionModel; capacidade, qualidade, disponibilidade, grants e orçamento; replan seletivo.",
+                      "accept":  "Comparar regras vs modelo, zero dispatch negado, falso negativo crítico, custo total e ablação; não acionar modelo premium por padrão.",
+                      "number":  21
+                  },
+                  {
+                      "id":  "AO-22",
+                      "milestone":  "AO-M7",
+                      "title":  "Planejador determinístico e replanejamento versionado",
+                      "priority":  "P0",
+                      "refs":  "WF-AO-01; A-Q01, A-Q19",
+                      "scope":  "Templates OpenSpec/ADRs, goal hierarchy, seleção de tarefa, detecção de ausência de progresso e replan por eventos relevantes; fast path para tarefa simples.",
+                      "accept":  "DAG válido, tarefas acíclicas, histórico preservado, limite de replan, scheduler sem polling LLM.",
+                      "number":  22
+                  },
+                  {
+                      "id":  "AO-23",
+                      "milestone":  "AO-M7",
+                      "title":  "Spring AI ChatClient e saída estruturada",
+                      "priority":  "P1",
+                      "refs":  "SAI-AO-02, SAI-AO-04; AO-E03; A-Q09",
+                      "scope":  "PlannerPort ChatModel/ChatClient e structured output; validar schema e semântica, scope, DAG, dependências e orçamento antes de admitir.",
+                      "accept":  "Comparar template Java e LLM, JSON inválido, retries aninhados e stream incompleto; custo acumulado e nenhuma ação não validada.",
+                      "number":  23
+                  },
+                  {
+                      "id":  "AO-24",
+                      "milestone":  "AO-M7",
+                      "title":  "DecisionModel e triagem econômica",
+                      "priority":  "P2",
+                      "refs":  "SAI-AO-03, SAI-AO-12; AO-E04",
+                      "scope":  "Avaliar DecisionModel e extensões de decisão para complexidade, risco, estratégia e revisão; regra externa continua autoridade.",
+                      "accept":  "Calibração, falsos negativos críticos, custo/qualidade comparados; não adotar se sem ganho.",
+                      "number":  24
+                  },
+                  {
+                      "id":  "AO-25",
+                      "milestone":  "AO-M7",
+                      "title":  "Spring AI Agent: grafos tipados e replay",
+                      "priority":  "P2",
+                      "refs":  "SAI-AO-08, SAI-AO-09; AO-E09; A-Q15",
+                      "scope":  "Laboratório Agent/GraphAgent/ModelGraphAgent para subfluxos de planejamento/revisão; checkpoints e contexto isolado.",
+                      "accept":  "Comparar Java, grafo, replay após crash, eventos concorrentes e efeitos externos; checkpoint não substitui fencing nem journal.",
+                      "number":  25
+                  },
+                  {
+                      "id":  "AO-26",
+                      "milestone":  "AO-M8",
+                      "title":  "Evidências Git, testes e CI no SHA exato",
+                      "priority":  "P0",
+                      "refs":  "SAI-AO-12; A-Q17",
+                      "scope":  "Evidence Gate determinístico com refs, hash, head SHA, testes e CI; sem PASS por opinião de modelo.",
+                      "accept":  "CI verde em SHA antigo não qualifica novo; fixtures de referência falsa, testes ignorados e relatório incompleto.",
+                      "number":  26
+                  },
+                  {
+                      "id":  "AO-27",
+                      "milestone":  "AO-M8",
+                      "title":  "Review, correção limitada e segregação",
+                      "priority":  "P0",
+                      "refs":  "SAI-AO-12, SAI-AO-04, SAI-AO-05; AO-E10; A-Q18",
+                      "scope":  "Revisão especializada proporcional ao risco, independência quando exigida, limites de correção e evidência de achados; evaluators auxiliares.",
+                      "accept":  "Comparar testes/static vs review seletivo, regressões, falso achado e custo; não fundir implementação e aprovação indevida.",
+                      "number":  27
+                  },
+                  {
+                      "id":  "AO-28",
+                      "milestone":  "AO-M9",
+                      "title":  "KE Context Compiler e degradação segura",
+                      "priority":  "P1",
+                      "refs":  "SAI-AO-06, SAI-AO-05; AO-E11; A-Q16",
+                      "scope":  "Consumir bundle versionado por repo/SHA/geração e evidências; usar contexto convencional independente se KE indisponível e autorizado; negar quando escopo revogado.",
+                      "accept":  "Flag on/off em tarefa real, custo/tempo/descoberta, stale/denied/timeout, referências revalidadas; sem dependência circular.",
+                      "number":  28
+                  },
+                  {
+                      "id":  "AO-29",
+                      "milestone":  "AO-M9",
+                      "title":  "AgentAnalysisPort read-only e prevenção de recursão",
+                      "priority":  "P1",
+                      "refs":  "SAI-AO-06, SAI-AO-10; A-Q22",
+                      "scope":  "Receber investigações KE somente leitura; escopo, orçamento e deadline globais; depth/dedup para KE→AO→KE; claims candidatos verificáveis.",
+                      "accept":  "Teste de recursão, permissão revogada, fonte falsa, cancelamento e sem edição Git; não promover claim automaticamente.",
+                      "number":  29
+                  },
+                  {
+                      "id":  "AO-30",
+                      "milestone":  "AO-M9",
+                      "title":  "Experiência candidata pós-tarefa e invalidação",
+                      "priority":  "P1",
+                      "refs":  "SAI-AO-05; AO-E08; A-Q14",
+                      "scope":  "Handoff e experiência baseada em artefatos, testes, decisões e fontes, nunca CoT privado. KE valida promoção; Session API opcional para semântica.",
+                      "accept":  "Comparar stateless/session, isolamento, revogação e perda de fatos; sem usar sessão como journal.",
+                      "number":  30
+                  },
+                  {
+                      "id":  "AO-31",
+                      "milestone":  "AO-M10",
+                      "title":  "Adaptadores de tickets, Git, CI e Gateway",
+                      "priority":  "P0",
+                      "refs":  "SAI-AO-06, SAI-AO-07; AO-E07, AO-E14; A-Q10",
+                      "scope":  "MCP/tool callbacks, ToolContext não autoridade, Tool Search seletivo e revalidação; Spring Tools/OpenRewrite candidatos; integração existente primeiro.",
+                      "accept":  "Fixture real de ferramentas autorizadas, catálogo revogado, egress, idempotência, comparação tokens e recall; sem permissões ampliadas.",
+                      "number":  31
+                  },
+                  {
+                      "id":  "AO-32",
+                      "milestone":  "AO-M11",
+                      "title":  "Ciclo PR, expected SHA e autoridade de integração",
+                      "priority":  "P0",
+                      "refs":  "SAI-AO-12; A-Q17, A-Q23",
+                      "scope":  "Coordenação de branch, PR, CI, review e merge via Git Authority ou política existente; integração expected head SHA, sem alterar proteções.",
+                      "accept":  "PR real sandbox, head drift e deny; merge/deploy separado de autorização de execução; rollback e reconciliação.",
+                      "number":  32
+                  },
+                  {
+                      "id":  "AO-33",
+                      "milestone":  "AO-M11",
+                      "title":  "Arquivamento OpenSpec e fechamento por evidências",
+                      "priority":  "P0",
+                      "refs":  "SAI-AO-12; A-Q17",
+                      "scope":  "Arquivar somente changes qualificadas, fechar issues e atualizar roadmap com verificador de evidências, GO/NO-GO/ADIAR.",
+                      "accept":  "Teste de mudança incompleta, CI stale, merge ausente e referência inválida; manter issue aberta se requisito não satisfeito.",
+                      "number":  33
+                  },
+                  {
+                      "id":  "AO-34",
+                      "milestone":  "AO-M12",
+                      "title":  "Restore, crash, revogação, cancelamento e handoff",
+                      "priority":  "P0",
+                      "refs":  "WF-AO-01, SAI-AO-05, SDK-AO-04; AO-E12; A-Q04, A-Q13, A-Q14, A-Q20",
+                      "scope":  "Recuperação durável e reconciliação de efeitos; troca de fornecedor só se autorizado; pause/resume/cancel e backup restore.",
+                      "accept":  "Injeção de falhas próprias com DB/SDK real, journal e reservas coerentes, sem efeito duplicado; custo de retomada vs reinício.",
+                      "number":  34
+                  },
+                  {
+                      "id":  "AO-35",
+                      "milestone":  "AO-M13",
+                      "title":  "Concorrência por recurso, fairness e cross-repo",
+                      "priority":  "P1",
+                      "refs":  "WF-AO-01; A-Q02, A-Q03, A-Q19",
+                      "scope":  "DAG cross-repo, leases por recurso, workspaces independentes, fairness e limites; replanejar se contrato/base muda.",
+                      "accept":  "Carga real com workers concorrentes, isolamento, conflito e invalidação; medir speedup, overhead e qualidade.",
+                      "number":  35
+                  },
+                  {
+                      "id":  "AO-36",
+                      "milestone":  "AO-M14",
+                      "title":  "Goal Superiority Benchmark e qualificação estratégica",
+                      "priority":  "P0",
+                      "refs":  "ECO-AO-01, SAI-AO-12; AO-E01–14; GOAL-B01–05",
+                      "scope":  "Pré-registrar A /goal, B AO Codex, C +KE, D multimodelo, E paralelização/review; ablações adicionais de planner. Comparar mesmo modelo/base/limites e qualidade; métricas custo/tempo/tokens/descoberta/intervenção e recovery.",
+                      "accept":  "Holdout independente, falhas incluídas, incerteza, zero violações obrigatórias; metas candidatas −30% tempo/tokens, −40% descoberta, −50% intervenção, −25% custo/sucesso; qualidade não inferior. NO-GO/ADIAR se não demonstrado.",
+                      "number":  36
+                  },
+                  {
+                      "id":  "AO-37",
+                      "milestone":  "AO-M15",
+                      "title":  "Observabilidade, dashboard e runbooks",
+                      "priority":  "P1",
+                      "refs":  "SAI-AO-04, WF-AO-01; A-Q24",
+                      "scope":  "Painel de goals, tasks, DAG, status, journal, recursos e consumo; comandos próprios goal create/status/pause/resume/cancel/budget/replan; Micrometer/OTel sem dados sensíveis.",
+                      "accept":  "Painel a partir de estado real, acesso escopado, teste de status/cancelamento sem LLM, métricas de baixa cardinalidade e runbook.",
+                      "number":  37
+                  },
+                  {
+                      "id":  "AO-38",
+                      "milestone":  "AO-M14",
+                      "title":  "Upgrade SDK/modelos, rollback e release",
+                      "priority":  "P0",
+                      "refs":  "SAI-AO-01, SDK-AO-04; A-Q21, A-Q23",
+                      "scope":  "Matriz de versões e regressões de autenticação, sandbox, sessões e eventos; compatibilidade Spring AI/BOM/JDK; decisão por capability, feature flags e rollback.",
+                      "accept":  "CI, fixtures e E2E autorizados no SHA, SBOM/licenças, rollback, sem snapshot obrigatório; release só após evidência.",
+                      "number":  38
+                  }
+              ]
+}

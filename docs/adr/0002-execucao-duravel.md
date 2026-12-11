@@ -1,0 +1,2 @@
+# ADR 0002 - Controle duravel deterministico
+Estado: candidato M0/M1. Java 21/25, Spring Boot e PostgreSQL a qualificar. Comparar WorkflowEngine com JDBC e experimentos AES; nao presumir exclusividade de claim ou fencing. Persistir goal, task, attempt, lease/fence, journal/outbox/inbox e reservas. Banco fonte de verdade, CAS por versao, reconciliar efeito externo ambiguo antes de novo escritor. Session API e checkpoints de Spring AI Agent nao sao autoridade operacional. Rollback preserva estado e impede dispatch nao reconciliado.

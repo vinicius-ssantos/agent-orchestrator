@@ -1,0 +1,20 @@
+name: Validar planejamento
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  planejamento:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar manifesto e fontes
+        run: python3 scripts/validate_plan.py
+      - name: Validar OpenSpec
+        run: npx --yes --package=@fission-ai/openspec@2.1.0 openspec validate --all --strict --no-interactive
