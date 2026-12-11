@@ -18,7 +18,7 @@ while len(done) < len(milestones):
     assert ready, "Dependência ausente ou ciclo"
     done |= ready
 for milestone in milestones:
-    base = root / "openspec/changes" / milestone["change"]
+    base = root / milestone.get("archivePath", "openspec/changes/" + milestone["change"])
     for file in ["proposal.md", "design.md", "tasks.md", f"specs/{milestone['change']}/spec.md"]:
         assert (base / file).is_file(), file
     tasks = (base / "tasks.md").read_text(encoding="utf-8")

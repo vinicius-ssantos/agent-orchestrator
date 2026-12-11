@@ -4,7 +4,7 @@ Plano inicial, nenhum milestone qualificado. IDs preservados da proposta. Caminh
 
 | Marco | Change | Issues | Dependencias | Condicao |
 |---|---|---|---|---|
-| [AO-M0](https://github.com/vinicius-ssantos/agent-orchestrator/milestone/1) | [define-orchestrator-contract](../openspec/changes/define-orchestrator-contract/proposal.md) | #1 (AO-01), #2 (AO-02), #3 (AO-03) |  |  |
+| [AO-M0](https://github.com/vinicius-ssantos/agent-orchestrator/milestone/1) | [define-orchestrator-contract](../openspec/changes/archive/2026-12-11-define-orchestrator-contract/proposal.md) | #1 (AO-01), #2 (AO-02), #3 (AO-03) |  |  |
 | [AO-M1](https://github.com/vinicius-ssantos/agent-orchestrator/milestone/2) | [deliver-durable-goal-runtime](../openspec/changes/deliver-durable-goal-runtime/proposal.md) | #4 (AO-04), #5 (AO-05), #6 (AO-06), #7 (AO-07), #8 (AO-08), #9 (AO-09) | AO-M0 |  |
 | [AO-M2](https://github.com/vinicius-ssantos/agent-orchestrator/milestone/3) | [define-executor-admission](../openspec/changes/define-executor-admission/proposal.md) | #10 (AO-10), #11 (AO-11), #12 (AO-12), #13 (AO-13) | AO-M0, AO-M1 |  |
 | [AO-M3](https://github.com/vinicius-ssantos/agent-orchestrator/milestone/4) | [qualify-first-sdk-executor](../openspec/changes/qualify-first-sdk-executor/proposal.md) | #14 (AO-14), #15 (AO-15), #16 (AO-16) | AO-M2 |  |
@@ -20,3 +20,5 @@ Plano inicial, nenhum milestone qualificado. IDs preservados da proposta. Caminh
 | [AO-M13](https://github.com/vinicius-ssantos/agent-orchestrator/milestone/14) | [deliver-multi-repository-coordination](../openspec/changes/deliver-multi-repository-coordination/proposal.md) | #35 (AO-35) | AO-M11, AO-M12 |  |
 | [AO-M14](https://github.com/vinicius-ssantos/agent-orchestrator/milestone/15) | [qualify-productivity-and-economy](../openspec/changes/qualify-productivity-and-economy/proposal.md) | #36 (AO-36), #38 (AO-38) | AO-M11, AO-M12 | M9/M13/M5 conforme variantes avaliadas; M4 opcional. |
 | [AO-M15](https://github.com/vinicius-ssantos/agent-orchestrator/milestone/16) | [deliver-operational-dashboard](../openspec/changes/deliver-operational-dashboard/proposal.md) | #37 (AO-37) | AO-M14 | Painel mínimo pode iniciar após M1. |
+
+AO-M0: contrato qualificado e integrado na PR #40. Arquivamento: openspec/changes/archive/2026-12-11-define-orchestrator-contract. Proxima entrega AO-M1.
