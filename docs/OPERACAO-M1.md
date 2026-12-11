@@ -1,0 +1,5 @@
+# Operação de laboratório AO-M1
+Pré-condições: JDK21, Docker local, imagem PostgreSQL 17 previamente disponível, pelo menos 6 GiB livres. O script scripts/ao-m1-fixture.ps1 cria container descartável próprio com limite de RAM/CPU, porta dinâmica loopback, senha efêmera, Maven offline; remove somente o container que criou. Não usa serviço compartilhado, modelo, SDK, credenciais de Git ou egress de agente.
+Executar: .\scripts\ao-m1-fixture.ps1
+CI usa PostgreSQL real isolado, matriz Java21/25; check_test_reports.py rejeita qualquer skip.
+Migration.apply é explícita; não inicializar schema de produção sem backup e autorização. O modo fixture não é serviço público. Sem cliente autenticado, sandbox de workspace ou execução externa nesta milestone. A prova de fencing/recuperação cobre recibo no banco AO, inclusive processo abruptamente encerrado; Git/PR/SDK real e validação de autoridade de efeitos serão qualificados nas milestones M2/M3/M11. Backup/restore compara conteúdo lógico e sequência; não reautoriza worker antigo após recuperação de produção.

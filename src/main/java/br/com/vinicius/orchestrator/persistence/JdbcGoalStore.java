@@ -1,0 +1,328 @@
+package br.com.vinicius.orchestrator.persistence;
+
+import br.com.vinicius.orchestrator.domain.*;
+import br.com.vinicius.orchestrator.domain.Contracts.*;
+import javax.sql.DataSource;
+import java.sql.*;
+import java.time.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import tools.jackson.databind.ObjectMapper;
+import static br.com.vinicius.orchestrator.persistence.Sql.*;
+
+/**
+ * Motor durável de laboratório. Somente recibos determinísticos no banco AO.
+ * Nenhuma ferramenta externa, autenticação ou execução de código. O tenant é
+ * fornecido por um chamador interno confiável; AO-M2 implementará admissão real.
+ */
+public final class JdbcGoalStore {
+    private final DataSource ds;
+    private final ObjectMapper json=new ObjectMapper();
+    public JdbcGoalStore(DataSource ds){this.ds=Objects.requireNonNull(ds);}
+    private static String id(String s){if(s==null||!s.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,95}"))throw new IllegalArgumentException("id invalido");return s;}
+    public record GoalView(GoalState state,long version,long eventSeq){}
+    public record TaskView(String taskId,TaskState state,long version,int attempts,UUID attemptId){}
+    public record Lease(String tenant,String goalId,String taskId,UUID attemptId,String worker,long fence,long version,Instant expires){}
+    public record Event(long seq,UUID eventId,String kind,String taskId){}
+    public record DeadLetter(String taskId,int attempts,String reason){}
+    private record G(GoalState state,long version,long seq,Instant deadline){}
+    private record T(String id,TaskState state,long version,int attempts,int maxAttempts,String resource,String repo,String sha,UUID attempt){}
+    private record A(UUID id,String worker,long fence,Instant until,String state){}
+    private record R(UUID attempt,String digest){}
+
+    private static G lockGoal(Connection c,String tenant,String goal) throws SQLException{
+        return one(c,"select state,version,event_seq,deadline from ao_goal where tenant=? and goal_id=? for update",
+            r->new G(GoalState.valueOf(r.getString(1)),r.getLong(2),r.getLong(3),instant(r,4)),id(tenant),id(goal));
+    }
+    private static T taskRow(ResultSet r) throws SQLException{
+        return new T(r.getString(1),TaskState.valueOf(r.getString(2)),r.getLong(3),r.getInt(4),r.getInt(5),r.getString(6),r.getString(7),r.getString(8),r.getObject(9,UUID.class));
+    }
+    private static final String TCOL="task_id,state,version,attempts,max_attempts,resource_key,repository,commit_sha,attempt_id";
+    private static T task(Connection c,String tenant,String goal,String task) throws SQLException{
+        return one(c,"select "+TCOL+" from ao_task where tenant=? and goal_id=? and task_id=? for update",JdbcGoalStore::taskRow,tenant,goal,id(task));
+    }
+    private static A attempt(Connection c,String tenant,String goal,T t) throws SQLException{
+        if(t.attempt()==null)throw new IllegalStateException("sem tentativa");
+        return one(c,"select attempt_id,worker_id,fence,lease_until,state from ao_attempt where tenant=? and goal_id=? and task_id=? and attempt_id=?",
+            r->new A(r.getObject(1,UUID.class),r.getString(2),r.getLong(3),instant(r,4),r.getString(5)),tenant,goal,t.id(),t.attempt());
+    }
+    private static void event(Connection c,String tenant,String goal,String kind,String task) throws SQLException{
+        long seq=one(c,"update ao_goal set event_seq=event_seq+1 where tenant=? and goal_id=? returning event_seq",r->r.getLong(1),tenant,goal);
+        UUID e=UUID.randomUUID();
+        exec(c,"insert into ao_journal(tenant,goal_id,seq,event_id,kind,task_id) values(?,?,?,?,?,?)",tenant,goal,seq,e,kind,task);
+        exec(c,"insert into ao_outbox(tenant,goal_id,event_id) values(?,?,?)",tenant,goal,e);
+    }
+    private static void cas(boolean ok){if(!ok)throw new IllegalStateException("estado, fence ou versao invalida");}
+    private static void active(G g,Instant now){cas(g.state()==GoalState.ACTIVE&&now.isBefore(g.deadline()));}
+    private static GoalView view(G g){return new GoalView(g.state(),g.version(),g.seq());}
+    private static TaskView view(T t){return new TaskView(t.id(),t.state(),t.version(),t.attempts(),t.attempt());}
+    private static void state(Connection c,String tenant,String goal,T t,TaskState s) throws SQLException{
+        cas(exec(c,"update ao_task set state=?,version=version+1 where tenant=? and goal_id=? and task_id=? and version=?",s.name(),tenant,goal,t.id(),t.version())==1);
+        event(c,tenant,goal,"TASK_"+s.name(),t.id());
+    }
+    private static void failTask(Connection c,String tenant,String goal,T t,String reason) throws SQLException{
+        cas(Set.of("ATTEMPTS_EXHAUSTED","DEADLINE_EXPIRED").contains(reason));
+        cas(exec(c,"update ao_task set state='FAILED',failure_code=?,version=version+1 where tenant=? and goal_id=? and task_id=? and version=?",reason,tenant,goal,t.id(),t.version())==1);
+        event(c,tenant,goal,"TASK_FAILED_"+reason,t.id());
+    }
+    private static void goalState(Connection c,String tenant,String goal,G g,GoalState s) throws SQLException{
+        cas(exec(c,"update ao_goal set state=?,version=version+1 where tenant=? and goal_id=? and version=?",s.name(),tenant,goal,g.version())==1);
+        event(c,tenant,goal,"GOAL_"+s.name(),null);
+    }
+    private static void promote(Connection c,String tenant,String goal) throws SQLException{
+        var ids=query(c,"""
+            select t.task_id from ao_task t where t.tenant=? and t.goal_id=? and t.state='PLANNED'
+            and not exists(select 1 from ao_dependency d join ao_task p on p.tenant=d.tenant and p.goal_id=d.goal_id and p.task_id=d.predecessor
+            where d.tenant=t.tenant and d.goal_id=t.goal_id and d.task_id=t.task_id and p.state<>'COMPLETED') order by t.task_id
+            """,r->r.getString(1),tenant,goal);
+        for(var id:ids)state(c,tenant,goal,task(c,tenant,goal,id),TaskState.READY);
+    }
+    /** Finaliza quando não há trabalho executável; não bloqueia tarefas independentes. */
+    private static void settleActive(Connection c,String tenant,String goal) throws SQLException{
+        G g=lockGoal(c,tenant,goal);
+        if(g.state()!=GoalState.ACTIVE)return;
+        while(true){
+            var blocked=query(c,"""
+                select t.task_id from ao_task t where t.tenant=? and t.goal_id=? and t.state='PLANNED'
+                and exists(select 1 from ao_dependency d join ao_task p on p.tenant=d.tenant and p.goal_id=d.goal_id and p.task_id=d.predecessor
+                where d.tenant=t.tenant and d.goal_id=t.goal_id and d.task_id=t.task_id and p.state in ('FAILED','BLOCKED','CANCELLED')) order by t.task_id
+                """,r->r.getString(1),tenant,goal);
+            if(blocked.isEmpty())break;
+            for(var id:blocked)state(c,tenant,goal,task(c,tenant,goal,id),TaskState.BLOCKED);
+        }
+        if(count(c,"select count(*) from ao_task where tenant=? and goal_id=? and state<>'COMPLETED'",tenant,goal)==0){
+            goalState(c,tenant,goal,g,GoalLifecycle.next(g.state(),GoalLifecycle.Action.COMPLETE,GoalLifecycle.Verification.ALL_TASKS_QUALIFIED));
+        }else if(count(c,"select count(*) from ao_task where tenant=? and goal_id=? and state not in ('COMPLETED','FAILED','BLOCKED','CANCELLED')",tenant,goal)==0
+                 &&count(c,"select count(*) from ao_resource where tenant=? and goal_id=?",tenant,goal)==0){
+            goalState(c,tenant,goal,g,GoalLifecycle.next(g.state(),GoalLifecycle.Action.FAIL,GoalLifecycle.Verification.NO_ACTIVE_ATTEMPTS));
+        }
+    }
+    public GoalView submitFixture(String tenant,Goal goal,Plan plan){
+        id(tenant);Dag.validate(goal,plan);if(plan.revision()!=1)throw new IllegalArgumentException("replanejamento ainda indisponivel");
+        return tx(ds,c->{
+            String g=goal.goalId();
+            int n=exec(c,"insert into ao_goal(tenant,goal_id,parent_goal_id,goal_payload,plan_payload,plan_revision,deadline,state) values(?,?,?,?,?,1,?,'PLANNED') on conflict(tenant,goal_id) do nothing",
+                tenant,g,goal.parentGoalId(),json.writeValueAsString(goal),json.writeValueAsString(plan),goal.deadline());
+            G locked=lockGoal(c,tenant,g);
+            if(n==0){
+                var old=one(c,"select goal_payload,plan_payload from ao_goal where tenant=? and goal_id=?",r->List.of(r.getString(1),r.getString(2)),tenant,g);
+                cas(goal.equals(json.readValue(old.get(0),Goal.class))&&plan.equals(json.readValue(old.get(1),Plan.class)));
+                return view(locked);
+            }
+            cas(now(c).isBefore(goal.deadline()));
+            for(var t:plan.tasks()){
+                var resource=t.source().repository()+":"+t.resourceId();
+                exec(c,"insert into ao_task(tenant,goal_id,task_id,repository,commit_sha,resource_key,priority,max_attempts,state) values(?,?,?,?,?,?,?,?,'PLANNED')",
+                    tenant,g,t.taskId(),t.source().repository(),t.source().commitSha(),resource,t.priority(),t.maxAttempts());
+            }
+            for(var t:plan.tasks())for(var p:t.dependencies())exec(c,"insert into ao_dependency values(?,?,?,?)",tenant,g,t.taskId(),p);
+            event(c,tenant,g,"GOAL_CREATED",null);
+            return view(lockGoal(c,tenant,g));
+        });
+    }
+    public GoalView status(String tenant,String goal){return tx(ds,c->view(lockGoal(c,tenant,goal)));}
+    public List<TaskView> tasks(String tenant,String goal){return tx(ds,c->{lockGoal(c,tenant,goal);return query(c,"select "+TCOL+" from ao_task where tenant=? and goal_id=? order by task_id",r->view(taskRow(r)),tenant,goal);});}
+    public GoalView activate(String tenant,String goal,long version){return control(tenant,goal,version,GoalLifecycle.Action.ACTIVATE);}
+    public GoalView pause(String tenant,String goal,long version){return control(tenant,goal,version,GoalLifecycle.Action.PAUSE);}
+    public GoalView resume(String tenant,String goal,long version){return control(tenant,goal,version,GoalLifecycle.Action.RESUME);}
+    private GoalView control(String tenant,String goal,long version,GoalLifecycle.Action action){
+        return tx(ds,c->{
+            G g=lockGoal(c,tenant,goal);cas(g.version()==version);
+            if(action!=GoalLifecycle.Action.PAUSE)cas(now(c).isBefore(g.deadline()));
+            var n=GoalLifecycle.next(g.state(),action,GoalLifecycle.Verification.NONE);
+            goalState(c,tenant,goal,g,n);
+            if(n==GoalState.ACTIVE){promote(c,tenant,goal);settleActive(c,tenant,goal);}
+            return view(lockGoal(c,tenant,goal));
+        });
+    }
+    /** Não é IAM nem autorização financeira; somente habilita a fixture determinística. */
+    public TaskView admitFixture(String tenant,String goal,String task,long version){
+        return tx(ds,c->{
+            G g=lockGoal(c,tenant,goal);active(g,now(c));
+            T t=task(c,tenant,goal,task);cas(t.version()==version&&t.attempts()<t.maxAttempts());
+            cas(count(c,"select count(*) from ao_task where tenant=? and goal_id=? and task_id=? and available_at<=clock_timestamp()",tenant,goal,task)==1);
+            state(c,tenant,goal,t,TaskLifecycle.next(t.state(),TaskLifecycle.Event.ADMIT,TaskLifecycle.Proof.ADMISSION));
+            return view(task(c,tenant,goal,task));
+        });
+    }
+    public Optional<Lease> claimFixture(String tenant,String goal,String worker,Duration lease){
+        id(worker);long ms=lease.toMillis();if(ms<100||ms>60000)throw new IllegalArgumentException("lease 100..60000ms");
+        return tx(ds,c->{
+            G g=lockGoal(c,tenant,goal);active(g,now(c));
+            var ts=query(c,"select "+TCOL+" from ao_task where tenant=? and goal_id=? and state='ADMITTED' and attempts<max_attempts and available_at<=clock_timestamp() order by priority desc,available_at,task_id for update skip locked",JdbcGoalStore::taskRow,tenant,goal);
+            for(T t:ts){
+                UUID a=UUID.randomUUID();
+                if(exec(c,"insert into ao_resource values(?,?,?,?,?) on conflict(tenant,resource_key) do nothing",tenant,t.resource(),goal,t.id(),a)==0)continue;
+                long f=one(c,"select nextval('ao_fence_seq')",r->r.getLong(1));
+                Instant expiry=now(c).plusMillis(ms);
+                if(expiry.isAfter(g.deadline()))expiry=g.deadline();
+                cas(now(c).isBefore(expiry));
+                exec(c,"insert into ao_attempt values(?,?,?,?,?,?,?,'RUNNING')",tenant,goal,t.id(),a,worker,f,expiry);
+                cas(exec(c,"update ao_task set state='RUNNING',attempt_id=?,attempts=attempts+1,version=version+1 where tenant=? and goal_id=? and task_id=? and version=? and state='ADMITTED'",a,tenant,goal,t.id(),t.version())==1);
+                event(c,tenant,goal,"TASK_RUNNING",t.id());
+                return Optional.of(new Lease(tenant,goal,t.id(),a,worker,f,t.version()+1,expiry));
+            }
+            return Optional.empty();
+        });
+    }
+    private static A validLease(Connection c,G g,T t,Lease l,boolean allowPaused) throws SQLException{
+        Instant now=now(c);cas(now.isBefore(g.deadline())&&(g.state()==GoalState.ACTIVE||(allowPaused&&g.state()==GoalState.PAUSED)));
+        A a=attempt(c,l.tenant(),l.goalId(),t);
+        cas(t.state()==TaskState.RUNNING&&t.version()==l.version()&&a.id().equals(l.attemptId())&&a.worker().equals(l.worker())&&a.fence()==l.fence()
+            &&a.state().equals("RUNNING")&&now.isBefore(a.until()));
+        cas(count(c,"select count(*) from ao_resource where tenant=? and resource_key=? and goal_id=? and task_id=? and attempt_id=?",l.tenant(),t.resource(),l.goalId(),t.id(),a.id())==1);
+        return a;
+    }
+    public Lease heartbeat(Lease l,Duration extension){
+        long ms=extension.toMillis();if(ms<100||ms>60000)throw new IllegalArgumentException("lease");
+        return tx(ds,c->{
+            G g=lockGoal(c,l.tenant(),l.goalId());T t=task(c,l.tenant(),l.goalId(),l.taskId());A a=validLease(c,g,t,l,true);
+            Instant until=now(c).plusMillis(ms);if(until.isAfter(g.deadline()))until=g.deadline();
+            cas(now(c).isBefore(until));
+            cas(exec(c,"update ao_attempt set lease_until=? where tenant=? and goal_id=? and task_id=? and attempt_id=? and fence=? and worker_id=? and state='RUNNING' and lease_until>clock_timestamp()",until,l.tenant(),l.goalId(),l.taskId(),a.id(),a.fence(),a.worker())==1);
+            cas(exec(c,"update ao_task set version=version+1 where tenant=? and goal_id=? and task_id=? and version=?",l.tenant(),l.goalId(),l.taskId(),t.version())==1);
+            event(c,l.tenant(),l.goalId(),"HEARTBEAT",t.id());
+            return new Lease(l.tenant(),l.goalId(),t.id(),a.id(),a.worker(),a.fence(),t.version()+1,until);
+        });
+    }
+    private static String digest(String tenant,String goal,T t){
+        return Migration.sha256(("fixture-v1\n"+tenant+"\n"+goal+"\n"+t.id()+"\n"+t.repo()+"\n"+t.sha()).getBytes(StandardCharsets.UTF_8));
+    }
+    private static Optional<R> receipt(Connection c,String tenant,String goal,T t) throws SQLException{
+        return query(c,"select attempt_id,digest from ao_local_result where tenant=? and goal_id=? and task_id=?",r->new R(r.getObject(1,UUID.class),r.getString(2)),tenant,goal,t.id()).stream().findFirst();
+    }
+    private static void validateReceipt(String tenant,String goal,T t,R r){cas(r.attempt().equals(t.attempt())&&r.digest().equals(digest(tenant,goal,t)));}
+    /** Destino local separado do settlement: transação real, sem Git/SDK/shell. */
+    public String recordFixtureReceipt(Lease l){
+        return tx(ds,c->{
+            G g=lockGoal(c,l.tenant(),l.goalId());T t=task(c,l.tenant(),l.goalId(),l.taskId());
+            validLease(c,g,t,l,false);
+            String hash=digest(l.tenant(),l.goalId(),t);
+            exec(c,"""
+                insert into ao_local_result(tenant,goal_id,task_id,attempt_id,digest)
+                select a.tenant,a.goal_id,a.task_id,a.attempt_id,?
+                from ao_attempt a join ao_goal g on g.tenant=a.tenant and g.goal_id=a.goal_id
+                where a.tenant=? and a.goal_id=? and a.task_id=? and a.attempt_id=? and a.fence=? and a.worker_id=?
+                and a.state='RUNNING' and a.lease_until>clock_timestamp() and g.state='ACTIVE' and g.deadline>clock_timestamp()
+                on conflict(tenant,goal_id,task_id) do nothing
+                """,hash,l.tenant(),l.goalId(),t.id(),l.attemptId(),l.fence(),l.worker());
+            validLease(c,g,t,l,false);
+            validateReceipt(l.tenant(),l.goalId(),t,receipt(c,l.tenant(),l.goalId(),t).orElseThrow());
+            return hash;
+        });
+    }
+    private static void attemptState(Connection c,String tenant,String goal,T t,String state) throws SQLException{
+        cas(exec(c,"update ao_attempt set state=? where tenant=? and goal_id=? and task_id=? and attempt_id=?",state,tenant,goal,t.id(),t.attempt())==1);
+    }
+    private static void release(Connection c,String tenant,String goal,T t) throws SQLException{
+        cas(exec(c,"delete from ao_resource where tenant=? and resource_key=? and goal_id=? and task_id=? and attempt_id=?",tenant,t.resource(),goal,t.id(),t.attempt())==1);
+    }
+    public TaskView finishFixture(Lease l){
+        return tx(ds,c->{
+            G g=lockGoal(c,l.tenant(),l.goalId());T t=task(c,l.tenant(),l.goalId(),l.taskId());validLease(c,g,t,l,true);
+            validateReceipt(l.tenant(),l.goalId(),t,receipt(c,l.tenant(),l.goalId(),t).orElseThrow());
+            cas(exec(c,"update ao_attempt set state='VERIFYING' where tenant=? and goal_id=? and task_id=? and attempt_id=? and fence=? and worker_id=? and state='RUNNING' and lease_until>clock_timestamp()",l.tenant(),l.goalId(),l.taskId(),l.attemptId(),l.fence(),l.worker())==1);
+            state(c,l.tenant(),l.goalId(),t,TaskState.VERIFYING);
+            return view(task(c,l.tenant(),l.goalId(),t.id()));
+        });
+    }
+    public int expire(String tenant,String goal){
+        return tx(ds,c->{
+            G g=lockGoal(c,tenant,goal);
+            var expired=query(c,"select t.task_id from ao_task t join ao_attempt a on a.tenant=t.tenant and a.goal_id=t.goal_id and a.task_id=t.task_id and a.attempt_id=t.attempt_id where t.tenant=? and t.goal_id=? and t.state='RUNNING' and (a.lease_until<=clock_timestamp() or ?<=clock_timestamp()) order by t.task_id",r->r.getString(1),tenant,goal,g.deadline());
+            for(var id:expired){T t=task(c,tenant,goal,id);attemptState(c,tenant,goal,t,"RECONCILING");state(c,tenant,goal,t,TaskState.RECONCILING);}
+            if(!now(c).isBefore(g.deadline())&&(g.state()==GoalState.ACTIVE||g.state()==GoalState.PAUSED)){
+                var pending=query(c,"select "+TCOL+" from ao_task where tenant=? and goal_id=? and state in ('PLANNED','READY','ADMITTED') order by task_id",JdbcGoalStore::taskRow,tenant,goal);
+                for(var t:pending)failTask(c,tenant,goal,t,"DEADLINE_EXPIRED");
+            }
+            settleActive(c,tenant,goal);
+            return expired.size();
+        });
+    }
+    public TaskView reconcileFixture(String tenant,String goal,String task,long version){
+        return tx(ds,c->{
+            G g=lockGoal(c,tenant,goal);T t=task(c,tenant,goal,task);cas(t.version()==version&&t.state()==TaskState.RECONCILING);
+            cas(attempt(c,tenant,goal,t).state().equals("RECONCILING"));
+            var result=receipt(c,tenant,goal,t);
+            if(result.isPresent())validateReceipt(tenant,goal,t,result.get());
+            if(g.state()==GoalState.CANCELLING){
+                attemptState(c,tenant,goal,t,"CANCELLED");release(c,tenant,goal,t);state(c,tenant,goal,t,TaskState.CANCELLED);
+            }else if(result.isPresent()){
+                attemptState(c,tenant,goal,t,"VERIFYING");state(c,tenant,goal,t,TaskState.VERIFYING);
+            }else{
+                // A ausência só é suficiente neste destino local, que verifica o mesmo fence.
+                attemptState(c,tenant,goal,t,"FAILED");release(c,tenant,goal,t);
+                boolean retry=t.attempts()<t.maxAttempts()&&now(c).isBefore(g.deadline());
+                if(retry){
+                    int backoffSeconds=1 << Math.min(t.attempts()-1,3);
+                    exec(c,"update ao_task set available_at=clock_timestamp()+make_interval(secs=>?) where tenant=? and goal_id=? and task_id=?",backoffSeconds,tenant,goal,t.id());
+                    state(c,tenant,goal,t,TaskState.READY);
+                }else failTask(c,tenant,goal,t,now(c).isBefore(g.deadline())?"ATTEMPTS_EXHAUSTED":"DEADLINE_EXPIRED");
+            }
+            settleActive(c,tenant,goal);
+            return view(task(c,tenant,goal,t.id()));
+        });
+    }
+    public TaskView qualifyFixture(String tenant,String goal,String task,long version){
+        return tx(ds,c->{
+            G g=lockGoal(c,tenant,goal);cas(g.state()==GoalState.ACTIVE||g.state()==GoalState.PAUSED);
+            T t=task(c,tenant,goal,task);cas(t.state()==TaskState.VERIFYING&&t.version()==version);
+            R r=receipt(c,tenant,goal,t).orElseThrow();validateReceipt(tenant,goal,t,r);
+            exec(c,"insert into ao_evidence values(?,?,?,?,?,'deterministic-fixture-v1')",tenant,goal,t.id(),t.attempt(),r.digest());
+            state(c,tenant,goal,t,TaskState.QUALIFIED);
+            T qualified=task(c,tenant,goal,t.id());
+            attemptState(c,tenant,goal,qualified,"SETTLED");release(c,tenant,goal,qualified);state(c,tenant,goal,qualified,TaskState.COMPLETED);
+            if(g.state()==GoalState.ACTIVE){
+                if(now(c).isBefore(g.deadline()))promote(c,tenant,goal);
+                settleActive(c,tenant,goal);
+            }
+            return view(task(c,tenant,goal,t.id()));
+        });
+    }
+    public GoalView requestCancel(String tenant,String goal,long version){
+        return tx(ds,c->{
+            G g=lockGoal(c,tenant,goal);cas(g.version()==version);
+            goalState(c,tenant,goal,g,GoalLifecycle.next(g.state(),GoalLifecycle.Action.REQUEST_CANCEL,GoalLifecycle.Verification.NONE));
+            var ts=query(c,"select "+TCOL+" from ao_task where tenant=? and goal_id=? order by task_id",JdbcGoalStore::taskRow,tenant,goal);
+            for(var t:ts){
+                if(Set.of(TaskState.COMPLETED,TaskState.CANCELLED,TaskState.FAILED).contains(t.state()))continue;
+                if(t.state()==TaskState.RUNNING||t.state()==TaskState.VERIFYING){
+                    attemptState(c,tenant,goal,t,"RECONCILING");state(c,tenant,goal,t,TaskState.RECONCILING);
+                }else if(t.state()!=TaskState.RECONCILING)state(c,tenant,goal,t,TaskState.CANCELLED);
+            }
+            return view(lockGoal(c,tenant,goal));
+        });
+    }
+    public GoalView confirmCancel(String tenant,String goal,long version){
+        return tx(ds,c->{
+            G g=lockGoal(c,tenant,goal);cas(g.version()==version);
+            cas(count(c,"select count(*) from ao_resource where tenant=? and goal_id=?",tenant,goal)==0);
+            cas(count(c,"select count(*) from ao_task where tenant=? and goal_id=? and state not in ('COMPLETED','CANCELLED','FAILED')",tenant,goal)==0);
+            goalState(c,tenant,goal,g,GoalLifecycle.next(g.state(),GoalLifecycle.Action.CONFIRM_CANCEL,GoalLifecycle.Verification.NO_ACTIVE_ATTEMPTS));
+            return view(lockGoal(c,tenant,goal));
+        });
+    }
+    private static Event rowEvent(ResultSet r) throws SQLException{return new Event(r.getLong(1),r.getObject(2,UUID.class),r.getString(3),r.getString(4));}
+    public List<Event> pending(String tenant,String goal){
+        return tx(ds,c->{lockGoal(c,tenant,goal);return query(c,"select j.seq,j.event_id,j.kind,j.task_id from ao_journal j join ao_outbox o using(tenant,goal_id,event_id) where j.tenant=? and j.goal_id=? and not o.delivered order by j.seq limit 256",JdbcGoalStore::rowEvent,tenant,goal);});
+    }
+    public List<DeadLetter> deadLetters(String tenant,String goal){
+        return tx(ds,c->{lockGoal(c,tenant,goal);return query(c,"select task_id,attempts,failure_code from ao_task where tenant=? and goal_id=? and state='FAILED' order by task_id",r->new DeadLetter(r.getString(1),r.getInt(2),r.getString(3)),tenant,goal);});
+    }
+    public void ack(String tenant,String goal,UUID eventId){
+        tx(ds,c->{lockGoal(c,tenant,goal);cas(exec(c,"update ao_outbox set delivered=true where tenant=? and goal_id=? and event_id=?",tenant,goal,eventId)==1);return null;});
+    }
+    /** O consumidor aplica sua própria projeção em transação futura. Aqui o inbox só deduplica/ordena o recibo. */
+    public boolean consume(String tenant,String goal,String consumer,UUID eventId){
+        id(consumer);
+        return tx(ds,c->{
+            lockGoal(c,tenant,goal);
+            long seq=one(c,"select seq from ao_journal where tenant=? and goal_id=? and event_id=?",r->r.getLong(1),tenant,goal,eventId);
+            if(count(c,"select count(*) from ao_inbox where tenant=? and goal_id=? and consumer=? and event_id=?",tenant,goal,consumer,eventId)==1)return false;
+            long prev=count(c,"select coalesce(max(seq),0) from ao_inbox where tenant=? and goal_id=? and consumer=?",tenant,goal,consumer);
+            cas(seq==prev+1);
+            exec(c,"insert into ao_inbox values(?,?,?,?,?)",tenant,goal,consumer,eventId,seq);
+            return true;
+        });
+    }
+}

@@ -1,5 +1,5 @@
 # Estado de implementação
-AO-M0: integrada PR #40, change arquivada; contratos Java v1, transições de goal/task, inventário fixado, fronteiras e compatibilidade Spring AI sem provedor. Qualificação de contrato, não de produção.
-AO-M1: a iniciar após integração M0; banco, DAG, claim, fencing, journal e reconciliação.
-AO-M2: depende M1; nenhum despacho externo admitido.
-AO-M3–M15: planejamento. Sem benchmark contra /goal, sem SDK instalado, sem chamadas pagas. Fontes V2 preservadas.
+- AO-M0: concluída; PR #40 e archive #41; 3 issues encerradas. Contratos Java v1 e compatibilidade Spring AI sem provedor.
+- AO-M1: implementação de motor durável de laboratório: DAG, PostgreSQL, claim, lease, fencing, CAS, journal/outbox/inbox, dead letters, pausa/cancelamento e reconciliação. 24 testes locais, 12 com PostgreSQL real, nenhum skip; processo de teste termina antes do settlement; backup/restore 11 tabelas e sequência. CI e integração a qualificar no SHA. Não é prova de PR/SDK remoto.
+- AO-M2: implementar admissão e isolamento; nenhum despacho externo admitido neste incremento.
+- AO-M3–M15: planejamento. Sem benchmark /goal, SDK instalado ou chamada paga. Fontes V2 preservadas.
