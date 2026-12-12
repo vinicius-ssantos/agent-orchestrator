@@ -1,1 +1,3 @@
 src/main/resources/db/*.sql text eol=lf
+docs/especificacoes/AO-especificacao-Spring-AI-v2.md text eol=lf
+docs/especificacoes/agent-orchestrator-proposta-corporativa-spring-ai.md text eol=lf

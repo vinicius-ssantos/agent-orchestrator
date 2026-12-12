@@ -74,13 +74,15 @@ public final class JdbcAdmissionStore {
             join ao_attempt a on a.tenant=t.tenant and a.goal_id=t.goal_id and a.task_id=t.task_id and a.attempt_id=t.attempt_id
             join ao_resource l on l.tenant=t.tenant and l.goal_id=t.goal_id and l.task_id=t.task_id and l.attempt_id=a.attempt_id
             where g.tenant=? and g.goal_id=? and t.task_id=? and t.repository=? and t.commit_sha=? and t.resource_key=?
+            and g.execution_mode='ADMISSION_FIXTURE' and t.expected_fixture_digest=?
             and g.state='ACTIVE' and t.state='RUNNING' and a.state='RUNNING' and a.attempt_id=?
             and a.worker_id=? and a.fence=? and t.version=? and a.lease_until>clock_timestamp()
             and g.deadline>clock_timestamp() and a.lease_until>=? and g.deadline>=?
+            and exists(select 1 from ao_grant gr where gr.tenant=g.tenant and gr.grant_id=? and gr.tool='fixture.hash' and not gr.revoked and gr.expires>clock_timestamp())
             and (g.goal_payload::jsonb->>'policyRef')=? and (g.goal_payload::jsonb->>'budgetRef')=?
             and jsonb_exists(g.goal_payload::jsonb->'requestedCapabilities','READ')
-            """,a.tenant(),r.goalId(),r.taskId(),a.repository(),a.sha(),a.repository()+":"+a.workspace(),r.attemptId(),
-            r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.deadline(),r.deadline(),a.policy(),a.budget())==1);
+            """,a.tenant(),r.goalId(),r.taskId(),a.repository(),a.sha(),a.repository()+":"+a.workspace(),r.inputDigest(),r.attemptId(),
+            r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.deadline(),r.deadline(),a.grant(),a.policy(),a.budget())==1);
     }
     private String fingerprint(Request r){return Migration.sha256(json.writeValueAsString(r).getBytes(StandardCharsets.UTF_8));}
     private static Optional<Row> row(Connection c,Auth a,UUID operation)throws SQLException{
@@ -135,6 +137,33 @@ public final class JdbcAdmissionStore {
                 event(c,t.tenant(),t.operation(),"UNKNOWN_OUTCOME");
             return null;
         });
+    }
+    /** Chamado só sob lock do goal, sem adquirir lock de grant (evita inversão de locks). */
+    record Recovery(String state,String digest,long units){}
+    static Recovery recover(Connection c,String tenant,String goal,String task,UUID attempt,boolean stopped)throws SQLException{
+        var rows=query(c,"select operation_id,grant_id,budget_id,request_digest,state,observed_units,result_digest,event_seq from ao_admission where tenant=? and goal_id=? and task_id=? and attempt_id=? for update",
+            r->new Row(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3),r.getString(4),Status.valueOf(r.getString(5)),r.getObject(6,Long.class),r.getString(7),r.getLong(8)),tenant,goal,task,attempt);
+        if(rows.isEmpty())return new Recovery(stopped?"ABSENT":"WAIT",null,0);
+        Row r=rows.getFirst();
+        if(r.state()==Status.COMPLETED){
+            require(r.units()!=null&&r.units()==1&&r.digest()!=null);
+            require(count(c,"select count(*) from ao_execution_event where tenant=? and operation_id=? and seq=? and kind='FINISH'",tenant,r.operation(),r.seq())==1);
+            return new Recovery("COMPLETED",r.digest(),r.units());
+        }
+        if(!stopped)return new Recovery("WAIT",null,0);
+        if(r.state()==Status.STARTED){
+            require(exec(c,"update ao_admission set state='UNKNOWN' where tenant=? and operation_id=? and state='STARTED'",tenant,r.operation())==1);
+            event(c,tenant,r.operation(),"RECOVERY_UNKNOWN");
+            return new Recovery("UNKNOWN",null,0);
+        }
+        if(r.state()==Status.UNKNOWN)return new Recovery("UNKNOWN",null,0);
+        if(r.state()==Status.RESERVED){
+            // O goal/task já está RECONCILING: nenhum begin pode passar pelo lock do goal.
+            require(exec(c,"update ao_budget set reserved_units=reserved_units-1 where tenant=? and budget_id=? and reserved_units>=1",tenant,r.budget())==1);
+            require(exec(c,"update ao_admission set state='CANCELLED',observed_units=0 where tenant=? and operation_id=? and state='RESERVED'",tenant,r.operation())==1);
+            event(c,tenant,r.operation(),"RECOVERY_CANCELLED_BEFORE_START");
+        }
+        return new Recovery("ABSENT",null,0);
     }
     public Result inspect(String credential,UUID operation){
         Objects.requireNonNull(operation);
