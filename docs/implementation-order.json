@@ -20,7 +20,9 @@
                                         "AO-M0"
                                     ],
                            "conditional":  "",
-                           "number":  2
+                           "number":  2,
+                           "archivePath":  "openspec/changes/archive/2026-12-11-deliver-durable-goal-runtime",
+                           "qualificationSha":  "070f68919607f5ad7ceac899a2428e57a3a82479"
                        },
                        {
                            "id":  "AO-M2",
