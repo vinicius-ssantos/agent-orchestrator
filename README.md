@@ -1,5 +1,5 @@
 # Agent Orchestrator
-Motor duravel de objetivos de engenharia multimodelo e multirrepositorio. Meta: superar /goal do Codex em objetivos extensos por coordenacao verificavel, nao por promessas de inteligencia superior. Estado: AO-M0 concluída; motor durável de laboratório AO-M1 em qualificação. SDKs e benchmark não qualificados.
+Motor duravel de objetivos de engenharia multimodelo e multirrepositorio. Meta: superar /goal do Codex em objetivos extensos por coordenacao verificavel, nao por promessas de inteligencia superior. Estado: AO-M0 concluída; motor durável de laboratório AO-M1 qualificado. SDKs e benchmark não qualificados.
 
 - [Roadmap](docs/ROADMAP.md) e [manifesto](docs/implementation-order.json)
 - [Especificacao Spring AI V2](docs/especificacoes/AO-especificacao-Spring-AI-v2.md)
