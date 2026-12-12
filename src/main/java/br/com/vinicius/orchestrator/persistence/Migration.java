@@ -3,7 +3,7 @@ package br.com.vinicius.orchestrator.persistence;
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
-import java.util.HexFormat;
+import java.util.*;
 
 public final class Migration {
     private Migration(){}
@@ -11,13 +11,15 @@ public final class Migration {
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}
         catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
-    /** Execução explícita em banco AO; nunca executada automaticamente no startup. */
-    public static void apply(DataSource ds) {
-        final byte[] bytes;
-        try(var in=Migration.class.getResourceAsStream("/db/V1__durable_goal.sql")){
-            if(in==null)throw new IllegalStateException("migration ausente");bytes=in.readAllBytes();
+    private static byte[] resource(String name) {
+        try(var in=Migration.class.getResourceAsStream("/db/"+name)){
+            if(in==null)throw new IllegalStateException("migration ausente");
+            return in.readAllBytes();
         }catch(java.io.IOException e){throw new IllegalStateException(e);}
-        var hash=sha256(bytes);
+    }
+    /** Execução explícita; migrations append-only, verificar checksums anteriores antes de avançar. */
+    public static void apply(DataSource ds) {
+        var migrations=List.of(resource("V1__durable_goal.sql"),resource("V2__fixture_admission.sql"));
         Sql.tx(ds,c->{
             try(var st=c.createStatement()){
                 st.setQueryTimeout(30);
@@ -25,12 +27,18 @@ public final class Migration {
                 st.execute("create table if not exists ao_schema_version(version integer primary key, digest char(64) not null)");
             }
             var versions=Sql.query(c,"select version,digest from ao_schema_version order by version",r->r.getInt(1)+":"+r.getString(2));
-            if(versions.equals(java.util.List.of("1:"+hash)))return null;
-            if(!versions.isEmpty())throw new IllegalStateException("migration incompatível");
-            for(var s:new String(bytes,StandardCharsets.UTF_8).split(";")){
-                if(!s.isBlank())try(var st=c.createStatement()){st.setQueryTimeout(30);st.execute(s);}
+            if(versions.size()>migrations.size())throw new IllegalStateException("migration futura");
+            for(int i=0;i<migrations.size();i++){
+                byte[] bytes=migrations.get(i); int version=i+1; String hash=sha256(bytes);
+                if(i<versions.size()){
+                    if(!versions.get(i).equals(version+":"+hash))throw new IllegalStateException("migration incompatível");
+                    continue;
+                }
+                for(var s:new String(bytes,StandardCharsets.UTF_8).split(";")){
+                    if(!s.isBlank())try(var st=c.createStatement()){st.setQueryTimeout(30);st.execute(s);}
+                }
+                Sql.exec(c,"insert into ao_schema_version values(?,?)",version,hash);
             }
-            Sql.exec(c,"insert into ao_schema_version values(1,?)",hash);
             return null;
         });
     }

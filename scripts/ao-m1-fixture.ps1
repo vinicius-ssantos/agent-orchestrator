@@ -38,7 +38,7 @@ try {
   if($LASTEXITCODE -ne 0){throw 'original'}
   $restored=docker exec $name psql -U ao_fixture -d ao_m1_restore -At -c $sql
   if($LASTEXITCODE -ne 0 -or !$original -or $original -ne $restored){throw 'restore divergence'}
-  foreach($table in @('ao_schema_version','ao_goal','ao_task','ao_dependency','ao_attempt','ao_resource','ao_local_result','ao_evidence','ao_journal','ao_outbox','ao_inbox')){
+  foreach($table in @('ao_schema_version','ao_goal','ao_task','ao_dependency','ao_attempt','ao_resource','ao_local_result','ao_evidence','ao_journal','ao_outbox','ao_inbox','ao_budget','ao_grant','ao_admission','ao_execution_event')){
     $check="select count(*)||':'||md5(coalesce(string_agg(row_to_json(t)::text,E'\n' order by row_to_json(t)::text),'')) from $table t"
     $a=docker exec $name psql -U ao_fixture -d ao_m1_fixture -At -c $check
     if($LASTEXITCODE -ne 0){throw 'source checksum'}
@@ -48,7 +48,7 @@ try {
   $a=docker exec $name psql -U ao_fixture -d ao_m1_fixture -At -c "select last_value||':'||is_called from ao_fence_seq"
   $b=docker exec $name psql -U ao_fixture -d ao_m1_restore -At -c "select last_value||':'||is_called from ao_fence_seq"
   if($LASTEXITCODE -ne 0 -or !$a -or $a -ne $b){throw 'sequence divergence'}
-  Write-Output ("AO_RESTORE_PASS 11 tabelas e sequence; counts(goal:task:journal:result:evidence:migration)="+$restored)
+  Write-Output ("AO_RESTORE_PASS 15 tabelas e sequence; counts(goal:task:journal:result:evidence:migration)="+$restored)
   docker exec $name psql -U ao_fixture -d ao_m1_fixture -At -c 'select version()'
   Write-Output 'AO_FIXTURE_PASS'
 }finally{

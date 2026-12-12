@@ -9,4 +9,6 @@ for s in suites:
         assert int(s.get(k, "0")) == 0, (s.get("name"), k)
 db = [s for s in suites if s.get("name", "").endswith("JdbcGoalStoreTest")]
 assert len(db) == 1 and int(db[0].get("tests", "0")) >= 12, "fixture de PostgreSQL ausente"
+admission = [s for s in suites if s.get("name", "").endswith("JdbcAdmissionStoreTest")]
+assert len(admission) == 1 and int(admission[0].get("tests", "0")) >= 7, "fixture de admissao PostgreSQL ausente"
 print("PASS: testes =", sum(int(s.get("tests", "0")) for s in suites), "PostgreSQL =", db[0].get("tests"))
