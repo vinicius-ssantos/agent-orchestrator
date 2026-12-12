@@ -160,14 +160,33 @@ public final class JdbcGoalStore {
             return view(task(c,tenant,goal,task));
         });
     }
+    public GoalView admissionFixtureStatus(String tenant,String goal){
+        return tx(ds,c->{G g=lockGoal(c,tenant,goal);cas(g.mode().equals("ADMISSION_FIXTURE"));return view(g);});
+    }
+    public Optional<Lease> claimAdmissionFixture(String tenant,String goal,String worker,Duration lease,Set<String> configured){
+        var allowed=Set.copyOf(configured);
+        if(allowed.size()>256)throw new IllegalArgumentException("limite");
+        allowed.forEach(JdbcGoalStore::id);
+        return claim(tenant,goal,worker,lease,allowed);
+    }
     public Optional<Lease> claimFixture(String tenant,String goal,String worker,Duration lease){
+        return claim(tenant,goal,worker,lease,null);
+    }
+    private Optional<Lease> claim(String tenant,String goal,String worker,Duration lease,Set<String> configured){
         id(worker);long ms=lease.toMillis();if(ms<100||ms>60000)throw new IllegalArgumentException("lease 100..60000ms");
         return tx(ds,c->{
             G g=lockGoal(c,tenant,goal);active(g,now(c));
-            var ts=query(c,"select "+TCOL+" from ao_task where tenant=? and goal_id=? and state='ADMITTED' and attempts<max_attempts and available_at<=clock_timestamp() order by priority desc,available_at,task_id for update skip locked",JdbcGoalStore::taskRow,tenant,goal);
+            if(configured!=null)cas(g.mode().equals("ADMISSION_FIXTURE"));
+            String eligible=configured==null?"state='ADMITTED'":"state in ('READY','ADMITTED')";
+            var ts=query(c,"select "+TCOL+" from ao_task where tenant=? and goal_id=? and "+eligible+" and attempts<max_attempts and available_at<=clock_timestamp() order by priority desc,available_at,task_id for update skip locked",JdbcGoalStore::taskRow,tenant,goal);
             for(T t:ts){
+                if(configured!=null&&!configured.contains(t.id()))continue;
                 UUID a=UUID.randomUUID();
                 if(exec(c,"insert into ao_resource values(?,?,?,?,?) on conflict(tenant,resource_key) do nothing",tenant,t.resource(),goal,t.id(),a)==0)continue;
+                if(t.state()==TaskState.READY){
+                    state(c,tenant,goal,t,TaskLifecycle.next(t.state(),TaskLifecycle.Event.ADMIT,TaskLifecycle.Proof.ADMISSION));
+                    t=task(c,tenant,goal,t.id());
+                }
                 long f=one(c,"select nextval('ao_fence_seq')",r->r.getLong(1));
                 Instant expiry=now(c).plusMillis(ms);
                 if(expiry.isAfter(g.deadline()))expiry=g.deadline();
