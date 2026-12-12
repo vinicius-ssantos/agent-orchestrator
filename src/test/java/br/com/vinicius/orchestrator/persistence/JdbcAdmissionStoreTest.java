@@ -36,7 +36,7 @@ class JdbcAdmissionStoreTest {
     private Fixture fixture(String goalId,String workspace,Instant grantExpiry){
         var goals=new JdbcGoalStore(ds);
         var g=new Goal(1,goalId,null,"fixture",List.of(SOURCE),Set.of(Contracts.Capability.READ),List.of("digest"),"policy",budget,Instant.now().plusSeconds(180));
-        goals.submitFixture(tenant,g,new Plan(1,goalId,1,List.of(new Task(1,"task",SOURCE,workspace,Set.of(),1,1))));
+        goals.submitAdmissionFixture(tenant,g,new Plan(1,goalId,1,List.of(new Task(1,"task",SOURCE,workspace,Set.of(),1,1))),Map.of("task",Migration.sha256(INPUT)));
         goals.activate(tenant,goalId,0);goals.admitFixture(tenant,goalId,"task",goals.tasks(tenant,goalId).getFirst().version());
         var l=goals.claimFixture(tenant,goalId,"worker",Duration.ofSeconds(30)).orElseThrow();
         byte[] token=new byte[32];new SecureRandom().nextBytes(token);String credential=Base64.getUrlEncoder().withoutPadding().encodeToString(token);
@@ -112,6 +112,49 @@ class JdbcAdmissionStoreTest {
         assertEquals(Status.UNKNOWN,result.status());assertNull(result.observedUnits());assertNull(result.resultDigest());
         assertThrows(JdbcAdmissionStore.Denied.class,()->executor.start(f.credential(),f.request(),INPUT));
         assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
+    }
+    private JdbcGoalStore.Lease lease(Request r){
+        return new JdbcGoalStore.Lease(tenant,r.goalId(),r.taskId(),r.attemptId(),r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.deadline());
+    }
+    @Test void noLegacyBypassAndIndependentSettlement(){
+        var f=fixture("g","r");var g=new JdbcGoalStore(ds);var r=f.request();
+        assertThrows(IllegalStateException.class,()->g.recordFixtureReceipt(lease(r)));
+        assertThrows(IllegalStateException.class,()->g.finishFixture(lease(r)));
+        assertEquals(TaskState.RUNNING,g.reconcileAdmissionFixture(tenant,"g","task",r.expectedTaskVersion()).state());
+        executor.reserve(f.credential(),r);executor.start(f.credential(),r,INPUT);
+        assertEquals(TaskState.COMPLETED,g.reconcileAdmissionFixture(tenant,"g","task",r.expectedTaskVersion()).state());
+        assertEquals(GoalState.COMPLETED,new JdbcGoalStore(ds).status(tenant,"g").state());
+        assertEquals("admission-fixture-v1",Sql.tx(ds,c->Sql.one(c,"select verifier from ao_evidence where tenant=? and goal_id=?",x->x.getString(1),tenant,"g")));
+        assertEquals(new JdbcAdmissionStore.Budget(1,0,1),store.budget(tenant,budget));
+    }
+    @Test void recoveryCancelsUnstartedEvenAfterGrantRevocation(){
+        var f=fixture("g","r");executor.reserve(f.credential(),f.request());store.revoke(tenant,f.grantId());
+        var g=new JdbcGoalStore(ds);var v=g.requestCancel(tenant,"g",g.status(tenant,"g").version());
+        var t=g.tasks(tenant,"g").getFirst();
+        assertThrows(IllegalStateException.class,()->g.reconcileFixture(tenant,"g","task",t.version()));
+        assertEquals(TaskState.CANCELLED,g.reconcileAdmissionFixture(tenant,"g","task",t.version()).state());
+        assertEquals(GoalState.CANCELLED,g.confirmCancel(tenant,"g",v.version()).state());
+        assertEquals(new JdbcAdmissionStore.Budget(1,0,0),store.budget(tenant,budget));
+    }
+    @Test void startedUnknownRetainsWriterAndBudgetAcrossRestart(){
+        var f=fixture("g","r");executor.reserve(f.credential(),f.request());
+        store.begin(f.credential(),f.request()); // START_ACK durável sem FINISH: simula crash antes de settlement
+        var g=new JdbcGoalStore(ds);var v=g.requestCancel(tenant,"g",g.status(tenant,"g").version());
+        var t=g.tasks(tenant,"g").getFirst();
+        assertEquals(TaskState.RECONCILING,new JdbcGoalStore(ds).reconcileAdmissionFixture(tenant,"g","task",t.version()).state());
+        assertEquals(Status.UNKNOWN,executor.inspect(f.credential(),f.request().operationId()).status());
+        assertEquals(TaskState.RECONCILING,g.reconcileAdmissionFixture(tenant,"g","task",t.version()).state());
+        assertThrows(IllegalStateException.class,()->g.confirmCancel(tenant,"g",v.version()));
+        assertThrows(JdbcAdmissionStore.Denied.class,()->executor.start(f.credential(),f.request(),INPUT));
+        assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
+        assertEquals(1L,Sql.<Long>tx(ds,c->Sql.count(c,"select count(*) from ao_resource where tenant=? and goal_id=?",tenant,"g")));
+    }
+    @Test void tamperedCompletedResultCannotQualify(){
+        var f=fixture("g","r");executor.reserve(f.credential(),f.request());executor.start(f.credential(),f.request(),INPUT);
+        Sql.tx(ds,c->{Sql.exec(c,"update ao_admission set result_digest=? where tenant=? and operation_id=?","0".repeat(64),tenant,f.request().operationId());return null;});
+        var g=new JdbcGoalStore(ds);
+        assertThrows(IllegalStateException.class,()->g.reconcileAdmissionFixture(tenant,"g","task",f.request().expectedTaskVersion()));
+        assertEquals(TaskState.RUNNING,g.tasks(tenant,"g").getFirst().state());
     }
     @Test void goalCancellationPreventsStart(){
         var f=fixture("g","r");executor.reserve(f.credential(),f.request());

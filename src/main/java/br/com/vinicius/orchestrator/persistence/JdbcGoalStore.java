@@ -25,14 +25,14 @@ public final class JdbcGoalStore {
     public record Lease(String tenant,String goalId,String taskId,UUID attemptId,String worker,long fence,long version,Instant expires){}
     public record Event(long seq,UUID eventId,String kind,String taskId){}
     public record DeadLetter(String taskId,int attempts,String reason){}
-    private record G(GoalState state,long version,long seq,Instant deadline){}
+    private record G(GoalState state,long version,long seq,Instant deadline,String mode){}
     private record T(String id,TaskState state,long version,int attempts,int maxAttempts,String resource,String repo,String sha,UUID attempt){}
     private record A(UUID id,String worker,long fence,Instant until,String state){}
     private record R(UUID attempt,String digest){}
 
     private static G lockGoal(Connection c,String tenant,String goal) throws SQLException{
-        return one(c,"select state,version,event_seq,deadline from ao_goal where tenant=? and goal_id=? for update",
-            r->new G(GoalState.valueOf(r.getString(1)),r.getLong(2),r.getLong(3),instant(r,4)),id(tenant),id(goal));
+        return one(c,"select state,version,event_seq,deadline,execution_mode from ao_goal where tenant=? and goal_id=? for update",
+            r->new G(GoalState.valueOf(r.getString(1)),r.getLong(2),r.getLong(3),instant(r,4),r.getString(5)),id(tenant),id(goal));
     }
     private static T taskRow(ResultSet r) throws SQLException{
         return new T(r.getString(1),TaskState.valueOf(r.getString(2)),r.getLong(3),r.getInt(4),r.getInt(5),r.getString(6),r.getString(7),r.getString(8),r.getObject(9,UUID.class));
@@ -98,22 +98,37 @@ public final class JdbcGoalStore {
         }
     }
     public GoalView submitFixture(String tenant,Goal goal,Plan plan){
+        return submit(tenant,goal,plan,"LEGACY_FIXTURE",Map.of());
+    }
+    /** Somente provisionador interno confiável; expectativas fixadas antes de qualquer execução. */
+    public GoalView submitAdmissionFixture(String tenant,Goal goal,Plan plan,Map<String,String> expectedDigests){
+        var expected=Map.copyOf(expectedDigests);
+        if(!goal.requestedCapabilities().equals(Set.of(Capability.READ))
+            ||!expected.keySet().equals(new HashSet<>(plan.tasks().stream().map(Task::taskId).toList()))
+            ||expected.values().stream().anyMatch(s->!s.matches("[0-9a-f]{64}")))
+            throw new IllegalArgumentException("expectativa de fixture invalida");
+        return submit(tenant,goal,plan,"ADMISSION_FIXTURE",expected);
+    }
+    private GoalView submit(String tenant,Goal goal,Plan plan,String mode,Map<String,String> expected){
         id(tenant);Dag.validate(goal,plan);if(plan.revision()!=1)throw new IllegalArgumentException("replanejamento ainda indisponivel");
         return tx(ds,c->{
             String g=goal.goalId();
-            int n=exec(c,"insert into ao_goal(tenant,goal_id,parent_goal_id,goal_payload,plan_payload,plan_revision,deadline,state) values(?,?,?,?,?,1,?,'PLANNED') on conflict(tenant,goal_id) do nothing",
-                tenant,g,goal.parentGoalId(),json.writeValueAsString(goal),json.writeValueAsString(plan),goal.deadline());
+            int n=exec(c,"insert into ao_goal(tenant,goal_id,parent_goal_id,goal_payload,plan_payload,plan_revision,deadline,state,execution_mode) values(?,?,?,?,?,1,?,'PLANNED',?) on conflict(tenant,goal_id) do nothing",
+                tenant,g,goal.parentGoalId(),json.writeValueAsString(goal),json.writeValueAsString(plan),goal.deadline(),mode);
             G locked=lockGoal(c,tenant,g);
             if(n==0){
                 var old=one(c,"select goal_payload,plan_payload from ao_goal where tenant=? and goal_id=?",r->List.of(r.getString(1),r.getString(2)),tenant,g);
-                cas(goal.equals(json.readValue(old.get(0),Goal.class))&&plan.equals(json.readValue(old.get(1),Plan.class)));
+                cas(goal.equals(json.readValue(old.get(0),Goal.class))&&plan.equals(json.readValue(old.get(1),Plan.class))&&mode.equals(locked.mode()));
+                if(mode.equals("ADMISSION_FIXTURE")){
+                    for(var e:expected.entrySet())cas(count(c,"select count(*) from ao_task where tenant=? and goal_id=? and task_id=? and expected_fixture_digest=?",tenant,g,e.getKey(),e.getValue())==1);
+                }
                 return view(locked);
             }
             cas(now(c).isBefore(goal.deadline()));
             for(var t:plan.tasks()){
                 var resource=t.source().repository()+":"+t.resourceId();
-                exec(c,"insert into ao_task(tenant,goal_id,task_id,repository,commit_sha,resource_key,priority,max_attempts,state) values(?,?,?,?,?,?,?,?,'PLANNED')",
-                    tenant,g,t.taskId(),t.source().repository(),t.source().commitSha(),resource,t.priority(),t.maxAttempts());
+                exec(c,"insert into ao_task(tenant,goal_id,task_id,repository,commit_sha,resource_key,priority,max_attempts,state,expected_fixture_digest) values(?,?,?,?,?,?,?,?,'PLANNED',?)",
+                    tenant,g,t.taskId(),t.source().repository(),t.source().commitSha(),resource,t.priority(),t.maxAttempts(),expected.get(t.taskId()));
             }
             for(var t:plan.tasks())for(var p:t.dependencies())exec(c,"insert into ao_dependency values(?,?,?,?)",tenant,g,t.taskId(),p);
             event(c,tenant,g,"GOAL_CREATED",null);
@@ -196,6 +211,7 @@ public final class JdbcGoalStore {
     public String recordFixtureReceipt(Lease l){
         return tx(ds,c->{
             G g=lockGoal(c,l.tenant(),l.goalId());T t=task(c,l.tenant(),l.goalId(),l.taskId());
+            cas(g.mode().equals("LEGACY_FIXTURE"));
             validLease(c,g,t,l,false);
             String hash=digest(l.tenant(),l.goalId(),t);
             exec(c,"""
@@ -219,7 +235,7 @@ public final class JdbcGoalStore {
     }
     public TaskView finishFixture(Lease l){
         return tx(ds,c->{
-            G g=lockGoal(c,l.tenant(),l.goalId());T t=task(c,l.tenant(),l.goalId(),l.taskId());validLease(c,g,t,l,true);
+            G g=lockGoal(c,l.tenant(),l.goalId());T t=task(c,l.tenant(),l.goalId(),l.taskId());cas(g.mode().equals("LEGACY_FIXTURE"));validLease(c,g,t,l,true);
             validateReceipt(l.tenant(),l.goalId(),t,receipt(c,l.tenant(),l.goalId(),t).orElseThrow());
             cas(exec(c,"update ao_attempt set state='VERIFYING' where tenant=? and goal_id=? and task_id=? and attempt_id=? and fence=? and worker_id=? and state='RUNNING' and lease_until>clock_timestamp()",l.tenant(),l.goalId(),l.taskId(),l.attemptId(),l.fence(),l.worker())==1);
             state(c,l.tenant(),l.goalId(),t,TaskState.VERIFYING);
@@ -241,7 +257,7 @@ public final class JdbcGoalStore {
     }
     public TaskView reconcileFixture(String tenant,String goal,String task,long version){
         return tx(ds,c->{
-            G g=lockGoal(c,tenant,goal);T t=task(c,tenant,goal,task);cas(t.version()==version&&t.state()==TaskState.RECONCILING);
+            G g=lockGoal(c,tenant,goal);T t=task(c,tenant,goal,task);cas(g.mode().equals("LEGACY_FIXTURE")&&t.version()==version&&t.state()==TaskState.RECONCILING);
             cas(attempt(c,tenant,goal,t).state().equals("RECONCILING"));
             var result=receipt(c,tenant,goal,t);
             if(result.isPresent())validateReceipt(tenant,goal,t,result.get());
@@ -265,7 +281,7 @@ public final class JdbcGoalStore {
     }
     public TaskView qualifyFixture(String tenant,String goal,String task,long version){
         return tx(ds,c->{
-            G g=lockGoal(c,tenant,goal);cas(g.state()==GoalState.ACTIVE||g.state()==GoalState.PAUSED);
+            G g=lockGoal(c,tenant,goal);cas(g.mode().equals("LEGACY_FIXTURE")&&(g.state()==GoalState.ACTIVE||g.state()==GoalState.PAUSED));
             T t=task(c,tenant,goal,task);cas(t.state()==TaskState.VERIFYING&&t.version()==version);
             R r=receipt(c,tenant,goal,t).orElseThrow();validateReceipt(tenant,goal,t,r);
             exec(c,"insert into ao_evidence values(?,?,?,?,?,'deterministic-fixture-v1')",tenant,goal,t.id(),t.attempt(),r.digest());
@@ -276,6 +292,50 @@ public final class JdbcGoalStore {
                 if(now(c).isBefore(g.deadline()))promote(c,tenant,goal);
                 settleActive(c,tenant,goal);
             }
+            return view(task(c,tenant,goal,t.id()));
+        });
+    }
+    /** Reconciliação interna: não recebe resultado/uso do worker nem credencial do modelo. */
+    public TaskView reconcileAdmissionFixture(String tenant,String goal,String task,long version){
+        return tx(ds,c->{
+            G g=lockGoal(c,tenant,goal);T t=task(c,tenant,goal,task);
+            cas(g.mode().equals("ADMISSION_FIXTURE")&&t.version()==version&&(t.state()==TaskState.RECONCILING||t.state()==TaskState.RUNNING));
+            A a=attempt(c,tenant,goal,t);
+            boolean reconciling=t.state()==TaskState.RECONCILING;
+            cas(a.state().equals(reconciling?"RECONCILING":"RUNNING"));
+            var outcome=JdbcAdmissionStore.recover(c,tenant,goal,t.id(),t.attempt(),reconciling);
+            if(outcome.state().equals("UNKNOWN")||outcome.state().equals("WAIT"))return view(t);
+            if(outcome.state().equals("COMPLETED")){
+                // A expectativa é fixada antes da execução por fonte confiável; não aceita só FINISH do adapter.
+                String expected=one(c,"select expected_fixture_digest from ao_task where tenant=? and goal_id=? and task_id=?",r->r.getString(1),tenant,goal,t.id());
+                cas(expected!=null&&expected.equals(outcome.digest())&&outcome.units()==1);
+                if(g.state()==GoalState.CANCELLING){
+                    cas(reconciling);
+                    attemptState(c,tenant,goal,t,"CANCELLED");release(c,tenant,goal,t);state(c,tenant,goal,t,TaskState.CANCELLED);
+                }else{
+                    cas(g.state()==GoalState.ACTIVE||g.state()==GoalState.PAUSED);
+                    attemptState(c,tenant,goal,t,"VERIFYING");state(c,tenant,goal,t,TaskState.VERIFYING);
+                    T verifying=task(c,tenant,goal,t.id());
+                    exec(c,"insert into ao_evidence values(?,?,?,?,?,'admission-fixture-v1')",tenant,goal,t.id(),t.attempt(),expected);
+                    state(c,tenant,goal,verifying,TaskState.QUALIFIED);
+                    T qualified=task(c,tenant,goal,t.id());
+                    attemptState(c,tenant,goal,qualified,"SETTLED");release(c,tenant,goal,qualified);state(c,tenant,goal,qualified,TaskState.COMPLETED);
+                    if(g.state()==GoalState.ACTIVE&&now(c).isBefore(g.deadline()))promote(c,tenant,goal);
+                }
+            }else{
+                cas(reconciling&&outcome.state().equals("ABSENT"));
+                release(c,tenant,goal,t);
+                if(g.state()==GoalState.CANCELLING){
+                    attemptState(c,tenant,goal,t,"CANCELLED");state(c,tenant,goal,t,TaskState.CANCELLED);
+                }else{
+                    attemptState(c,tenant,goal,t,"FAILED");
+                    if(t.attempts()<t.maxAttempts()&&now(c).isBefore(g.deadline())){
+                        exec(c,"update ao_task set available_at=clock_timestamp()+make_interval(secs=>?) where tenant=? and goal_id=? and task_id=?",1<<Math.min(t.attempts()-1,3),tenant,goal,t.id());
+                        state(c,tenant,goal,t,TaskState.READY);
+                    }else failTask(c,tenant,goal,t,now(c).isBefore(g.deadline())?"ATTEMPTS_EXHAUSTED":"DEADLINE_EXPIRED");
+                }
+            }
+            settleActive(c,tenant,goal);
             return view(task(c,tenant,goal,t.id()));
         });
     }
