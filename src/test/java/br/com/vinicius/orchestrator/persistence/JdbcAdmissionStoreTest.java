@@ -156,6 +156,53 @@ class JdbcAdmissionStoreTest {
         assertThrows(IllegalStateException.class,()->g.reconcileAdmissionFixture(tenant,"g","task",f.request().expectedTaskVersion()));
         assertEquals(TaskState.RUNNING,g.tasks(tenant,"g").getFirst().state());
     }
+    @Test void boundedCoordinatorExecutesDagAndRecoversPersistedProgress(){
+        var g=new JdbcGoalStore(ds);var now=Instant.now();
+        store.createBudget(tenant,"dag-budget",2);
+        var goal=new Goal(1,"dag",null,"fixture",List.of(SOURCE),Set.of(Contracts.Capability.READ),List.of("digest"),"policy","dag-budget",now.plusSeconds(180));
+        var plan=new Plan(1,"dag",1,List.of(new Task(1,"first",SOURCE,"r1",Set.of(),1,1),new Task(1,"second",SOURCE,"r2",Set.of("first"),100,1)));
+        g.submitAdmissionFixture(tenant,goal,plan,Map.of("first",Migration.sha256(INPUT),"second",Migration.sha256(INPUT)));
+        Map<String,FixtureCoordinator.Work> work=new HashMap<>();
+        for(var t:plan.tasks()){
+            byte[] token=new byte[32];new SecureRandom().nextBytes(token);
+            String credential=Base64.getUrlEncoder().withoutPadding().encodeToString(token);
+            store.provisionGrant(new JdbcAdmissionStore.Grant(tenant,UUID.randomUUID(),"principal",SOURCE,t.resourceId(),"policy","dag-budget",now.plusSeconds(90)),credential);
+            work.put(t.taskId(),new FixtureCoordinator.Work(SOURCE,t.resourceId(),credential,INPUT));
+        }
+        var coordinator=new FixtureCoordinator(g,executor);
+        assertEquals(FixtureCoordinator.Outcome.PROGRESSED,coordinator.tick(tenant,"dag","worker",work).outcome());
+        assertEquals("first",coordinator.tick(tenant,"dag","worker",work).taskId());
+        var restarted=new FixtureCoordinator(new JdbcGoalStore(ds),new LocalHashExecutor(new JdbcAdmissionStore(ds)));
+        assertEquals("second",restarted.tick(tenant,"dag","worker",work).taskId());
+        assertEquals(FixtureCoordinator.Outcome.TERMINAL,restarted.tick(tenant,"dag","worker",work).outcome());
+        assertEquals(GoalState.COMPLETED,g.status(tenant,"dag").state());
+        assertEquals(new JdbcAdmissionStore.Budget(2,0,2),store.budget(tenant,"dag-budget"));
+        assertEquals(2L,Sql.<Long>tx(ds,c->Sql.count(c,"select count(*) from ao_evidence where tenant=? and goal_id=?",tenant,"dag")));
+    }
+    @Test void coordinatorWithoutConfiguredWorkDoesNotClaimAndLegacyIsDenied(){
+        var g=new JdbcGoalStore(ds);
+        var goal=new Goal(1,"empty",null,"fixture",List.of(SOURCE),Set.of(Contracts.Capability.READ),List.of("digest"),"policy",budget,Instant.now().plusSeconds(120));
+        var plan=new Plan(1,"empty",1,List.of(new Task(1,"task",SOURCE,"r",Set.of(),1,1)));
+        g.submitAdmissionFixture(tenant,goal,plan,Map.of("task",Migration.sha256(INPUT)));
+        var c=new FixtureCoordinator(g,executor);
+        c.tick(tenant,"empty","worker",Map.of());
+        assertEquals(FixtureCoordinator.Outcome.WAITING,c.tick(tenant,"empty","worker",Map.of()).outcome());
+        assertEquals(TaskState.READY,g.tasks(tenant,"empty").getFirst().state());
+        var legacy=new Goal(1,"legacy",null,"fixture",List.of(SOURCE),Set.of(Contracts.Capability.READ),List.of("digest"),"policy",budget,Instant.now().plusSeconds(120));
+        g.submitFixture(tenant,legacy,new Plan(1,"legacy",1,plan.tasks()));
+        assertThrows(IllegalStateException.class,()->c.tick(tenant,"legacy","worker",Map.of()));
+    }
+    @Test void coordinatorDeniesInvalidGrantWithoutEffect(){
+        var g=new JdbcGoalStore(ds);
+        var goal=new Goal(1,"deny",null,"fixture",List.of(SOURCE),Set.of(Contracts.Capability.READ),List.of("digest"),"policy",budget,Instant.now().plusSeconds(120));
+        g.submitAdmissionFixture(tenant,goal,new Plan(1,"deny",1,List.of(new Task(1,"task",SOURCE,"r",Set.of(),1,1))),Map.of("task",Migration.sha256(INPUT)));
+        var work=Map.of("task",new FixtureCoordinator.Work(SOURCE,"r","x".repeat(43),INPUT));
+        var c=new FixtureCoordinator(g,executor);c.tick(tenant,"deny","worker",work);
+        assertEquals(FixtureCoordinator.Outcome.DENIED,c.tick(tenant,"deny","worker",work).outcome());
+        assertEquals(FixtureCoordinator.Outcome.WAITING,c.tick(tenant,"deny","worker",work).outcome());
+        assertEquals(new JdbcAdmissionStore.Budget(1,0,0),store.budget(tenant,budget));
+        assertEquals(0L,Sql.<Long>tx(ds,x->Sql.count(x,"select count(*) from ao_admission where tenant=? and goal_id=?",tenant,"deny")));
+    }
     @Test void goalCancellationPreventsStart(){
         var f=fixture("g","r");executor.reserve(f.credential(),f.request());
         var g=new JdbcGoalStore(ds);g.requestCancel(tenant,"g",g.status(tenant,"g").version());
