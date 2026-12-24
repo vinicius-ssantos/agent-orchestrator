@@ -1,0 +1,38 @@
+# Operação da onda 1 (serviço interno)
+
+Um coordenador e um worker sobre o motor de laboratório. Só executa `fixture.hash` (hash determinístico). Não há modelo, SDK, shell, Git, escrita em repositório nem rota pública.
+
+## Configuração
+
+| Variável | Uso |
+|---|---|
+| `AO_DB_URL`, `AO_DB_USER`, `AO_DB_PASSWORD` | banco próprio do AO |
+| `AO_GRANT_CREDENTIAL` | worker e `delegate`; 43 a 128 caracteres base64url; vem de Secret |
+| `AO_WORKER_ID` | identidade do worker |
+| `AO_PORT` | `/healthz` e `/metrics` (8080) |
+| `AO_STEP_DELAY_MS` | só para ensaio de retomada: pausa entre a reserva e o start |
+
+## Comandos do operador
+
+```
+java -jar agent-orchestrator.jar migrate
+java -jar agent-orchestrator.jar delegate <budget> <unidades> <horas>
+java -jar agent-orchestrator.jar submit <objetivo> <budget> <minutos> a b:a
+java -jar agent-orchestrator.jar status|export|cancel <objetivo>
+java -jar agent-orchestrator.jar revoke <grant>
+```
+
+Faça backup antes de `migrate`. O `delegate` imprime o identificador do grant, usado no `revoke`.
+
+## Limites conhecidos
+
+- A delegação é um grant local criado pelo operador. **Não** há identidade externa qualificada: AO-11 permanece aberta.
+- O orçamento conta unidades de laboratório, sem valor monetário: AO-13 permanece aberta.
+- AO-12 (workspace, sandbox, egress) não foi implementada.
+- Grant com validade de até 7 dias. Sem grant válido ou sem saldo, o worker não reivindica tarefas.
+- Operação interrompida depois do start fica `UNKNOWN`, sem retry automático, e segura o workspace até análise. Não há comando para resolvê-la.
+- Os recursos são serializados por um único workspace: uma tarefa em execução por vez.
+
+## Retomada
+
+Se o worker morre antes do start, o lease de 30 s expira, o coordenador reconcilia e outro worker tenta de novo (até 3 tentativas). Um worker antigo que acorda depois disso recebe `DENIED`.

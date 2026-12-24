@@ -59,6 +59,11 @@ public final class JdbcAdmissionStore {
         id(tenant);id(budget);
         return tx(ds,c->one(c,"select limit_units,reserved_units,spent_units from ao_budget where tenant=? and budget_id=?",r->new Budget(r.getLong(1),r.getLong(2),r.getLong(3)),tenant,budget));
     }
+    /** Pré-verificação antes do claim; reserve/begin/complete continuam sendo a barreira. */
+    public boolean admissible(String credential){
+        if(credential==null||!credential.matches("[A-Za-z0-9_-]{43,128}"))return false;
+        return tx(ds,c->count(c,"select count(*) from ao_grant g join ao_budget b using(tenant,budget_id) where g.token_hash=? and not g.revoked and g.expires>clock_timestamp() and b.reserved_units<b.limit_units-b.spent_units",tokenHash(credential))==1);
+    }
     private static Auth auth(Connection c,String credential)throws SQLException{
         var a=query(c,"select tenant,grant_id,repository,commit_sha,workspace_ref,policy_ref,budget_id,expires from ao_grant where token_hash=? and not revoked and expires>clock_timestamp() for update",
             r->new Auth(r.getString(1),r.getObject(2,UUID.class),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),instant(r,8)),tokenHash(credential));
