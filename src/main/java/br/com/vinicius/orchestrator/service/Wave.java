@@ -73,6 +73,7 @@ public final class Wave {
     /** Pede um PR. O texto vem de quem pede; o worker só o publica, sob grant e orçamento. */
     public void pr(String goal,String budget,Duration deadline,String repository,String path,String title,String content){
         var request=new PrRequest(goal,repository.toLowerCase(Locale.ROOT),path,title,content);
+        PrPolicy.check(request);
         var body=request.body();
         // Antes do objetivo: o worker nunca vê a tarefa sem o pedido.
         prs.save(TENANT,goal,body);

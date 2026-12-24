@@ -81,6 +81,7 @@ final class Loop {
     private String open(GitHubPr github,byte[] bytes){
         var body=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
         var request=PrRequest.parse(body);
+        PrPolicy.check(request); // regra endurecida depois do envio também vale
         prs.url(Wave.TENANT,request.goal(),github.open(request,Wave.sha256(bytes)));
         return Wave.sha256(bytes);
     }

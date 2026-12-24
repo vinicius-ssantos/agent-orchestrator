@@ -137,4 +137,22 @@ class PrServiceTest {
             assertThrows(IllegalArgumentException.class,
                 ()->wave.pr(name("g"),"b",Duration.ofMinutes(5),"dono/repo",path,"t","c"),path);
     }
+    @Test void rulesRefuseSecretsAndAgentFilesBeforeAnythingIsStored(){
+        // Montados em partes para o repositório não carregar nada com cara de segredo.
+        var samples=List.of("github_"+"pat_"+"A".repeat(30),"gh"+"p_"+"a".repeat(36),"sk"+"-"+"ant-"+"b".repeat(30),
+            "AKIA"+"ABCDEFGHIJKLMNOP","-----BEGIN "+"OPENSSH PRIVATE KEY-----","xox"+"b-"+"1".repeat(12),
+            "eyJ"+"a".repeat(12)+".eyJ"+"b".repeat(12)+"."+"c".repeat(12));
+        for(var secret:samples){
+            String goal=name("g");
+            var e=assertThrows(IllegalArgumentException.class,
+                ()->wave.pr(goal,"b",Duration.ofMinutes(5),"dono/repo","docs/a.md","t","valor: "+secret+"\n"),secret);
+            assertFalse(e.getMessage().contains(secret));
+            assertThrows(IllegalArgumentException.class,()->wave.pr(name("g"),"b",Duration.ofMinutes(5),"dono/repo","docs/a.md",secret,"c"),secret);
+            assertTrue(new JdbcPrStore(ds).find(Wave.TENANT,goal).isEmpty());
+        }
+        for(var path:List.of("AGENTS.md","CLAUDE.md","docs/security.md","docs/x/Claude.md"))
+            assertThrows(IllegalArgumentException.class,()->wave.pr(name("g"),"b",Duration.ofMinutes(5),"dono/repo",path,"t","c"),path);
+        assertDoesNotThrow(()->PrPolicy.check(new PrRequest("g","dono/repo","docs/task-list.md","Ajustar a lista","risk-assessment-of-the-whole-release-process\n")));
+        assertTrue(calls.isEmpty());
+    }
 }
