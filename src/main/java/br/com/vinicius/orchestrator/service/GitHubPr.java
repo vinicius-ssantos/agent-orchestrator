@@ -54,7 +54,7 @@ final class GitHubPr {
             if(written.status!=200&&written.status!=201)throw failure(written);
         }
         var pull=send("POST",repo+"/pulls",Map.of("title",r.title(),"head",branch,"base",base,
-            "body","Aberto pelo Agent Orchestrator, objetivo `"+r.goal()+"`. Revisar antes do merge."));
+            "body","Aberto pelo Agent Orchestrator, objetivo `"+r.goal()+"`. Regras "+PrPolicy.VERSION+" aplicadas. Revisar antes do merge."));
         if(pull.status==201)return pull.body.get("html_url").asString();
         var again=find(r,repo,branch);
         if(again!=null)return again;
