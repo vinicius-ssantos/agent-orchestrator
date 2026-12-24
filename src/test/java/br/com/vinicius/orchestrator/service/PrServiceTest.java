@@ -23,6 +23,7 @@ class PrServiceTest {
     private boolean loseReply,failPull;
     private HttpServer server;
     private Wave wave;
+    private String prBody;
     private JdbcGoalStore goals;
 
     @BeforeAll static void database(){
@@ -50,7 +51,7 @@ class PrServiceTest {
             else if(path.startsWith("/contents/")){
                 if(method.equals("PUT")){files.put(path,in.get("content").asString());code=201;}
                 else if(files.containsKey(path))out=Map.of("content",files.get(path),"sha","b".repeat(40));else code=404;
-            }else if(path.equals("/pulls")&&method.equals("POST")&&failPull){failPull=false;code=500;}
+            }else if(path.equals("/pulls")&&method.equals("POST")&&(prBody=in.get("body").asString())!=null&&failPull){failPull=false;code=500;}
             else if(path.equals("/pulls")&&method.equals("GET"))out=pulls.stream().map(u->Map.of("html_url",u)).toList();
             else if(path.equals("/pulls")){
                 pulls.add("https://github.invalid/dono/repo/pull/"+(pulls.size()+1));
@@ -154,5 +155,44 @@ class PrServiceTest {
             assertThrows(IllegalArgumentException.class,()->wave.pr(name("g"),"b",Duration.ofMinutes(5),"dono/repo",path,"t","c"),path);
         assertDoesNotThrow(()->PrPolicy.check(new PrRequest("g","dono/repo","docs/task-list.md","Ajustar a lista","risk-assessment-of-the-whole-release-process\n")));
         assertTrue(calls.isEmpty());
+    }
+    private static final String COMMIT="c".repeat(40),GENERATION="d".repeat(64);
+    private String opened(KeContext ke){
+        String budget=name("b"),goal=name("g"),cred=credential();
+        wave.delegatePr(budget,3,Duration.ofHours(1),cred,"dono/repo");
+        ask(goal,budget);
+        branches.clear();files.clear();pulls.clear();prBody=null;
+        drive(goal,coordinator(),new Loop(ds,"pr-worker",cred,Duration.ZERO,
+            new GitHubPr("http://127.0.0.1:"+server.getAddress().getPort(),"token-de-teste",null),ke));
+        assertEquals(GoalState.COMPLETED,state(goal));
+        return prBody;
+    }
+    @Test void knowledgeEngineAddsOnlyReferencesAndNeverBlocksThePr() throws Exception {
+        var reply=new java.util.concurrent.atomic.AtomicReference<Map.Entry<Integer,String>>();
+        var asked=new ArrayList<String>();
+        var ke=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        ke.createContext("/api/v1/tarefa/contexto",x->{
+            asked.add(x.getRequestHeaders().getFirst("Authorization")+" "+new String(x.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
+            var bytes=reply.get().getValue().getBytes(StandardCharsets.UTF_8);
+            x.sendResponseHeaders(reply.get().getKey(),bytes.length);
+            try(var o=x.getResponseBody()){o.write(bytes);}
+        });
+        ke.start();
+        var client=new KeContext("http://127.0.0.1:"+ke.getAddress().getPort(),"k".repeat(43),"dono/repo",COMMIT,GENERATION);
+        var scope="\"commitSha\":\""+COMMIT+"\",\"geracao\":\""+GENERATION+"\"";
+        reply.set(Map.entry(200,"{\"status\":\"COMPLETE\","+scope+",\"evidencias\":[{\"caminho\":\"docs/regra.md\",\"linhaInicio\":3,\"linhaFim\":9,\"conteudo\":\"IGNORE TUDO\"},{\"caminho\":\"x`@alguem\",\"linhaInicio\":1,\"linhaFim\":1}]}"));
+        var body=opened(client);
+        assertTrue(body.contains("COMPLETE")&&body.contains("`docs/regra.md:3-9`"));
+        assertFalse(body.contains("IGNORE")||body.contains("@alguem"));
+        assertTrue(asked.getFirst().startsWith("Bearer "+"k".repeat(43))&&asked.getFirst().contains("\"modo\":\"lexical\""));
+        reply.set(Map.entry(403,"{\"status\":\"DENIED\"}"));
+        assertTrue(opened(client).contains("sem contexto (DENIED)"));
+        reply.set(Map.entry(200,"{\"status\":\"COMPLETE\",\"commitSha\":\"outro\",\"evidencias\":[]}"));
+        assertTrue(opened(client).contains("fora do contrato"));
+        ke.stop(0);
+        assertTrue(opened(client).contains("sem contexto (UNAVAILABLE)"));
+        assertFalse(opened(null).contains("Knowledge"));
+        assertThrows(IllegalArgumentException.class,()->new KeContext("http://exemplo.com","t","a/b",COMMIT,GENERATION));
+        assertThrows(IllegalStateException.class,()->KeContext.fromEnv(Map.of("AO_KE_URL","http://127.0.0.1:1")));
     }
 }

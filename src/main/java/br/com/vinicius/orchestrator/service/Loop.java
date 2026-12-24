@@ -22,6 +22,7 @@ final class Loop {
     private final JdbcReportStore reports;
     private final JdbcPrStore prs;
     private final String tool;
+    private final KeContext ke;
     private final String worker,credential;
     final Map<Outcome,LongAdder> ticks=new ConcurrentHashMap<>();
     final LongAdder errors=new LongAdder();
@@ -31,6 +32,11 @@ final class Loop {
     }
     /** Com github, o processo executa só github.pr; sem ele, só fixture.hash. */
     Loop(DataSource ds,String worker,String credential,Duration stepDelay,GitHubPr github){
+        this(ds,worker,credential,stepDelay,github,null);
+    }
+    /** ke é opcional: só acrescenta referências ao corpo do PR. */
+    Loop(DataSource ds,String worker,String credential,Duration stepDelay,GitHubPr github,KeContext ke){
+        this.ke=ke;
         this.prs=new JdbcPrStore(ds);
         this.tool=(github==null?Capability.FIXTURE_HASH:Capability.GITHUB_PR).tool();
         this.goals=new JdbcGoalStore(ds);
@@ -82,7 +88,7 @@ final class Loop {
         var body=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
         var request=PrRequest.parse(body);
         PrPolicy.check(request); // regra endurecida depois do envio também vale
-        prs.url(Wave.TENANT,request.goal(),github.open(request,Wave.sha256(bytes)));
+        prs.url(Wave.TENANT,request.goal(),github.open(request,Wave.sha256(bytes),()->ke==null?"":ke.note(request)));
         return Wave.sha256(bytes);
     }
     private byte[] input(String goal,String task){

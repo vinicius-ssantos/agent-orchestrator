@@ -52,3 +52,5 @@ java -jar agent-orchestrator.jar pr <objetivo> <budget> <minutos> <dono/repo> do
 Um worker separado, com `AO_GITHUB_TOKEN` e a credencial desse grant, publica o arquivo numa branch `ao/...` e abre o PR. Ele nunca faz merge. `export` mostra `pullRequest`. Só aceita `.md` na raiz ou em `docs/`, com pedido de até 4096 bytes. Token: fine-grained, um repositório, Contents e Pull requests; a branch principal precisa de ruleset contra push direto. Tentativa incerta mantém uma unidade reservada; delegue com folga.
 
 Regras `pr-regras-v1`, no envio e antes de chamar o GitHub: recusa segredo aparente no título ou texto (tokens GitHub, chaves `sk-`, AKIA, Slack, chave privada, JWT) e os arquivos `AGENTS.md`, `CLAUDE.md` e `SECURITY.md`. São regras locais em lugar do AES, que está em rascunho; a detecção por padrão não pega todo segredo.
+
+Knowledge Engine (opcional, desligado): com `AO_KE_URL`, `AO_KE_TOKEN`, `AO_KE_REPOSITORY`, `AO_KE_COMMIT` e `AO_KE_GENERATION` no worker de PR, o corpo do PR recebe até 10 referências `caminho:linhas` do contrato v1, sem conteúdo. Falha do KE não impede o PR. Testado só contra um servidor simulado; o KE ainda não roda na VPS.
