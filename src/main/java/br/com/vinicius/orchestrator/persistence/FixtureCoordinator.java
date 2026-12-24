@@ -69,7 +69,9 @@ public final class FixtureCoordinator {
             return new Tick(Outcome.WAITING,null);
         }
         if(g.state()!=GoalState.ACTIVE||work.isEmpty())return new Tick(Outcome.WAITING,null);
-        var claimed=goals.claimAdmissionFixture(tenant,goal,worker,Duration.ofSeconds(30),work.keySet());
+        // Uma chamada a modelo passa de 30 s; o lease fica abaixo dos 150 s do healthz.
+        var lease=Duration.ofSeconds(work.values().stream().anyMatch(x->x.capability==ExecutionContracts.Capability.CLAUDE_ASK)?130:30);
+        var claimed=goals.claimAdmissionFixture(tenant,goal,worker,lease,work.keySet());
         if(claimed.isEmpty())return new Tick(Outcome.WAITING,null);
         var l=claimed.orElseThrow();
         var w=work.get(l.taskId());

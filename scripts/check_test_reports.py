@@ -15,4 +15,6 @@ wave = [s for s in suites if s.get("name", "").endswith("WaveServiceTest")]
 assert len(wave) == 1 and int(wave[0].get("tests", "0")) >= 9, "fixture do servico ausente"
 pr = [s for s in suites if s.get("name", "").endswith("PrServiceTest")]
 assert len(pr) == 1 and int(pr[0].get("tests", "0")) >= 7, "fixture de PR ausente"
+claude = [s for s in suites if s.get("name", "").endswith("ClaudeServiceTest")]
+assert len(claude) == 1 and int(claude[0].get("tests", "0")) >= 3, "fixture do executor Claude ausente"
 print("PASS: testes =", sum(int(s.get("tests", "0")) for s in suites), "PostgreSQL =", db[0].get("tests"))

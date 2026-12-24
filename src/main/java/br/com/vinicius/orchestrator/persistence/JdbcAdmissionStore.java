@@ -49,7 +49,7 @@ public final class JdbcAdmissionStore {
     public void provisionGrant(Grant g,String credential){provisionGrant(g,credential,"fixture.hash");}
     /** Um grant vale para uma única ferramenta e um único repositório. */
     public void provisionGrant(Grant g,String credential,String tool){
-        require("fixture.hash".equals(tool)||"github.pr".equals(tool));
+        require("fixture.hash".equals(tool)||"github.pr".equals(tool)||"claude.ask".equals(tool));
         String hash=tokenHash(credential);
         tx(ds,c->{exec(c,"insert into ao_grant(tenant,grant_id,token_hash,principal,repository,commit_sha,workspace_ref,policy_ref,budget_id,tool,expires) values(?,?,?,?,?,?,?,?,?,?,?)",
             g.tenant(),g.grantId(),hash,g.principal(),g.source().repository(),g.source().commitSha(),g.workspaceRef(),g.policyRef(),g.budgetId(),tool,g.expires());return null;});
@@ -173,8 +173,9 @@ public final class JdbcAdmissionStore {
         }
         if(r.state()==Status.UNKNOWN){
             // github.pr procura o PR pelo nome antes de criar, então repetir é seguro.
+            // claude.ask tem uma única tentativa: liberar só a encerra como falha e solta o recurso.
             // A unidade da tentativa incerta continua reservada: não se presume que nada aconteceu.
-            boolean repeatable=count(c,"select count(*) from ao_grant where tenant=? and grant_id=? and tool='github.pr'",tenant,r.grant())==1;
+            boolean repeatable=count(c,"select count(*) from ao_grant where tenant=? and grant_id=? and tool in ('github.pr','claude.ask')",tenant,r.grant())==1;
             return new Recovery(repeatable?"ABSENT":"UNKNOWN",null,0);
         }
         if(r.state()==Status.RESERVED){

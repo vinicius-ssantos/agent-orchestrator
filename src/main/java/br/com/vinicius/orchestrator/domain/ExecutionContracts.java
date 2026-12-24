@@ -9,7 +9,7 @@ import static br.com.vinicius.orchestrator.domain.Contracts.*;
 public final class ExecutionContracts {
     private ExecutionContracts(){}
     public enum Capability {
-        FIXTURE_HASH("fixture.hash"), GITHUB_PR("github.pr");
+        FIXTURE_HASH("fixture.hash"), GITHUB_PR("github.pr"), CLAUDE_ASK("claude.ask");
         private final String tool;
         Capability(String tool){this.tool=tool;}
         public String tool(){return tool;}

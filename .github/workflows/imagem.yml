@@ -68,3 +68,16 @@ jobs:
           docker build -f target/Dockerfile.sbom -t "ghcr.io/$GITHUB_REPOSITORY:$GITHUB_SHA-sbom" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" target
           docker push "ghcr.io/$GITHUB_REPOSITORY:$GITHUB_SHA-sbom"
+      - name: Construir e verificar o executor Claude
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}-claude:${{ github.sha }}
+        run: |
+          docker build -t "$IMAGE" --label "org.opencontainers.image.revision=$GITHUB_SHA" runner/claude
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image --no-progress --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+      - name: Publicar o executor Claude
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}-claude:${{ github.sha }}
+        run: |
+          docker push "$IMAGE"
+          docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,10 +1,8 @@
 name: SDK Claude (offline)
 on:
   pull_request:
-    paths: ['scripts/sdk_claude_probe.py', '.github/workflows/sdk.yml']
   push:
     branches: [main]
-    paths: ['scripts/sdk_claude_probe.py', '.github/workflows/sdk.yml']
 permissions:
   contents: read
 jobs:
@@ -15,3 +13,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 -m venv /tmp/sdk && /tmp/sdk/bin/pip install -q claude-agent-sdk==0.2.205
       - run: /tmp/sdk/bin/python -I scripts/sdk_claude_probe.py
+      - name: Executor contra API simulada
+        working-directory: runner/claude
+        run: /tmp/sdk/bin/python -B -m unittest -v test_runner
+      - name: Imagem do executor recusa chave de API
+        run: |
+          docker build -t executor runner/claude
+          if docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN=falso -e ANTHROPIC_API_KEY=falsa executor; then exit 1; fi
+          docker run --rm --entrypoint python executor -c "import claude_agent_sdk"
