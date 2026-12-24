@@ -41,3 +41,12 @@ Se o worker morre antes do start, o lease de 30 s expira, o coordenador reconcil
 ## Relatório de validades
 
 Uma linha `nome;AAAA-MM-DD` por credencial (nunca o valor dela); `#` comenta. O texto é montado no comando `report`, guardado em `ao_report` e selado pelo worker sob grant e orçamento. `export` mostra o relatório e `reportSealed`. Itens a menos de 14 dias saem como `ALERTA`, os vencidos como `VENCIDO`. Não há envio de aviso: o operador lê a saída. Exige `migrate` (V4), com backup antes; voltar à imagem anterior é suficiente para o rollback.
+
+## Abrir PR (M9 onda 2, fatia 1)
+
+```
+AO_GRANT_CREDENTIAL=... java -jar agent-orchestrator.jar delegate-pr <budget> <unidades> <horas> <dono/repo>
+java -jar agent-orchestrator.jar pr <objetivo> <budget> <minutos> <dono/repo> docs/arquivo.md "Título" < texto-novo.md
+```
+
+Um worker separado, com `AO_GITHUB_TOKEN` e a credencial desse grant, publica o arquivo numa branch `ao/...` e abre o PR. Ele nunca faz merge. `export` mostra `pullRequest`. Só aceita `.md` na raiz ou em `docs/`, com pedido de até 4096 bytes. Token: fine-grained, um repositório, Contents e Pull requests; a branch principal precisa de ruleset contra push direto. Tentativa incerta mantém uma unidade reservada; delegue com folga.

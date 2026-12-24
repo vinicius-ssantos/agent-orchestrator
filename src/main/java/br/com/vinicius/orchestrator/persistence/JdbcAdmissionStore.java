@@ -46,10 +46,13 @@ public final class JdbcAdmissionStore {
             require(count(c,"select limit_units from ao_budget where tenant=? and budget_id=?",tenant,budget)==limit);return null;
         });
     }
-    public void provisionGrant(Grant g,String credential){
+    public void provisionGrant(Grant g,String credential){provisionGrant(g,credential,"fixture.hash");}
+    /** Um grant vale para uma única ferramenta e um único repositório. */
+    public void provisionGrant(Grant g,String credential,String tool){
+        require("fixture.hash".equals(tool)||"github.pr".equals(tool));
         String hash=tokenHash(credential);
-        tx(ds,c->{exec(c,"insert into ao_grant(tenant,grant_id,token_hash,principal,repository,commit_sha,workspace_ref,policy_ref,budget_id,tool,expires) values(?,?,?,?,?,?,?,?,?,'fixture.hash',?)",
-            g.tenant(),g.grantId(),hash,g.principal(),g.source().repository(),g.source().commitSha(),g.workspaceRef(),g.policyRef(),g.budgetId(),g.expires());return null;});
+        tx(ds,c->{exec(c,"insert into ao_grant(tenant,grant_id,token_hash,principal,repository,commit_sha,workspace_ref,policy_ref,budget_id,tool,expires) values(?,?,?,?,?,?,?,?,?,?,?)",
+            g.tenant(),g.grantId(),hash,g.principal(),g.source().repository(),g.source().commitSha(),g.workspaceRef(),g.policyRef(),g.budgetId(),tool,g.expires());return null;});
     }
     /** Revogar não libera uso incerto nem cria novo grant. */
     public void revoke(String tenant,UUID grant){
@@ -58,6 +61,12 @@ public final class JdbcAdmissionStore {
     public Budget budget(String tenant,String budget){
         id(tenant);id(budget);
         return tx(ds,c->one(c,"select limit_units,reserved_units,spent_units from ao_budget where tenant=? and budget_id=?",r->new Budget(r.getLong(1),r.getLong(2),r.getLong(3)),tenant,budget));
+    }
+    public record Scope(String tool,String repository){}
+    /** O que a credencial pode executar; serve para não reivindicar tarefa que seria negada. */
+    public Optional<Scope> scope(String credential){
+        if(!admissible(credential))return Optional.empty();
+        return tx(ds,c->query(c,"select tool,repository from ao_grant where token_hash=?",r->new Scope(r.getString(1),r.getString(2)),tokenHash(credential)).stream().findFirst());
     }
     /** Pré-verificação antes do claim; reserve/begin/complete continuam sendo a barreira. */
     public boolean admissible(String credential){
@@ -83,11 +92,12 @@ public final class JdbcAdmissionStore {
             and g.state='ACTIVE' and t.state='RUNNING' and a.state='RUNNING' and a.attempt_id=?
             and a.worker_id=? and a.fence=? and t.version=? and a.lease_until>clock_timestamp()
             and g.deadline>clock_timestamp() and a.lease_until>=? and g.deadline>=?
-            and exists(select 1 from ao_grant gr where gr.tenant=g.tenant and gr.grant_id=? and gr.tool='fixture.hash' and not gr.revoked and gr.expires>clock_timestamp())
+            and exists(select 1 from ao_grant gr where gr.tenant=g.tenant and gr.grant_id=? and gr.tool=? and not gr.revoked and gr.expires>clock_timestamp())
             and (g.goal_payload::jsonb->>'policyRef')=? and (g.goal_payload::jsonb->>'budgetRef')=?
-            and jsonb_exists(g.goal_payload::jsonb->'requestedCapabilities','READ')
+            and jsonb_exists(g.goal_payload::jsonb->'requestedCapabilities',?)
             """,a.tenant(),r.goalId(),r.taskId(),a.repository(),a.sha(),a.repository()+":"+a.workspace(),r.inputDigest(),r.attemptId(),
-            r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.deadline(),r.deadline(),a.grant(),a.policy(),a.budget())==1);
+            r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.deadline(),r.deadline(),a.grant(),r.tool(),a.policy(),a.budget(),
+            r.capability()==Capability.GITHUB_PR?"EDIT_WORKSPACE":"READ")==1);
     }
     private String fingerprint(Request r){return Migration.sha256(json.writeValueAsString(r).getBytes(StandardCharsets.UTF_8));}
     private static Optional<Row> row(Connection c,Auth a,UUID operation)throws SQLException{
@@ -161,7 +171,12 @@ public final class JdbcAdmissionStore {
             event(c,tenant,r.operation(),"RECOVERY_UNKNOWN");
             return new Recovery("UNKNOWN",null,0);
         }
-        if(r.state()==Status.UNKNOWN)return new Recovery("UNKNOWN",null,0);
+        if(r.state()==Status.UNKNOWN){
+            // github.pr procura o PR pelo nome antes de criar, então repetir é seguro.
+            // A unidade da tentativa incerta continua reservada: não se presume que nada aconteceu.
+            boolean repeatable=count(c,"select count(*) from ao_grant where tenant=? and grant_id=? and tool='github.pr'",tenant,r.grant())==1;
+            return new Recovery(repeatable?"ABSENT":"UNKNOWN",null,0);
+        }
         if(r.state()==Status.RESERVED){
             // O goal/task já está RECONCILING: nenhum begin pode passar pelo lock do goal.
             require(exec(c,"update ao_budget set reserved_units=reserved_units-1 where tenant=? and budget_id=? and reserved_units>=1",tenant,r.budget())==1);

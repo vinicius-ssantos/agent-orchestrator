@@ -21,9 +21,12 @@ public final class Wave {
     private final JdbcGoalStore goals;
     private final JdbcAdmissionStore admission;
     private final JdbcReportStore reports;
+    private final JdbcPrStore prs;
     public Wave(DataSource ds){
-        this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);this.reports=new JdbcReportStore(ds);
+        this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);this.reports=new JdbcReportStore(ds);this.prs=new JdbcPrStore(ds);
     }
+    static final String PR_TASK="github.pr";
+    static Source repository(String name){return new Source(name,"0".repeat(40));}
 
     static byte[] input(String goal,String task){
         return ("wave1\n"+goal+"\n"+task).getBytes(StandardCharsets.UTF_8);
@@ -35,17 +38,24 @@ public final class Wave {
 
     /** Delegação explícita do operador: orçamento imutável e grant com validade curta. */
     public UUID delegate(String budget,long units,Duration ttl,String credential){
+        return delegate(budget,units,ttl,credential,SOURCE,"fixture.hash");
+    }
+    /** Autoriza abrir PRs em um único repositório. Dê folga de unidades: tentativa incerta retém uma. */
+    public UUID delegatePr(String budget,long units,Duration ttl,String credential,String repository){
+        return delegate(budget,units,ttl,credential,repository(repository.toLowerCase(Locale.ROOT)),PR_TASK);
+    }
+    private UUID delegate(String budget,long units,Duration ttl,String credential,Source source,String tool){
         if(ttl.isNegative()||ttl.isZero()||ttl.compareTo(Duration.ofDays(7))>0)throw new IllegalArgumentException("ttl ate 7 dias");
         admission.createBudget(TENANT,budget,units);
         UUID grant=UUID.randomUUID();
-        admission.provisionGrant(new JdbcAdmissionStore.Grant(TENANT,grant,PRINCIPAL,SOURCE,WORKSPACE,POLICY,budget,Instant.now().plus(ttl)),credential);
+        admission.provisionGrant(new JdbcAdmissionStore.Grant(TENANT,grant,PRINCIPAL,source,WORKSPACE,POLICY,budget,Instant.now().plus(ttl)),credential,tool);
         return grant;
     }
     public void revoke(UUID grant){admission.revoke(TENANT,grant);}
 
     /** Cada item é "tarefa" ou "tarefa:dep1+dep2". */
     public void submit(String goal,String budget,Duration deadline,List<String> specs){
-        if(specs.stream().anyMatch(s->s.split(":",2)[0].equals(REPORT_TASK)))throw new IllegalArgumentException("tarefa reservada");
+        if(specs.stream().map(s->s.split(":",2)[0]).anyMatch(s->s.equals(REPORT_TASK)||s.equals(PR_TASK)))throw new IllegalArgumentException("tarefa reservada");
         submit(goal,budget,deadline,specs,task->input(goal,task));
     }
     /**
@@ -59,6 +69,19 @@ public final class Wave {
         // Antes do objetivo: o worker nunca vê a tarefa sem o texto.
         reports.save(TENANT,goal,body);
         submit(goal,budget,deadline,List.of(REPORT_TASK),task->bytes);
+    }
+    /** Pede um PR. O texto vem de quem pede; o worker só o publica, sob grant e orçamento. */
+    public void pr(String goal,String budget,Duration deadline,String repository,String path,String title,String content){
+        var request=new PrRequest(goal,repository.toLowerCase(Locale.ROOT),path,title,content);
+        var body=request.body();
+        // Antes do objetivo: o worker nunca vê a tarefa sem o pedido.
+        prs.save(TENANT,goal,body);
+        var source=repository(request.repository());
+        var task=new Task(1,PR_TASK,source,WORKSPACE,Set.of(),50,3);
+        var g=new Goal(1,goal,null,"github.pr",List.of(source),Set.of(Contracts.Capability.EDIT_WORKSPACE),
+            List.of("PR aberto para revisao"),POLICY,budget,Instant.now().plus(deadline));
+        goals.submitAdmissionFixture(TENANT,g,new Plan(1,goal,1,List.of(task)),
+            Map.of(PR_TASK,sha256(body.getBytes(StandardCharsets.UTF_8))));
     }
     private void submit(String goal,String budget,Duration deadline,List<String> specs,
                         java.util.function.Function<String,byte[]> input){
@@ -94,6 +117,7 @@ public final class Wave {
         var evidence=goals.evidence(TENANT,goal);
         var out=new LinkedHashMap<String,Object>(Map.of("goal",goal,"state",goals.admissionFixtureStatus(TENANT,goal).state(),
             "journal",journal,"evidence",evidence));
+        prs.find(TENANT,goal).map(JdbcPrStore.Pr::url).ifPresent(url->out.put("pullRequest",url));
         reports.find(TENANT,goal).ifPresent(body->{
             var digest=sha256(body.getBytes(StandardCharsets.UTF_8));
             out.put("report",body);
