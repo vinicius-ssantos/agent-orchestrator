@@ -16,10 +16,14 @@ import java.util.*;
  */
 public final class Wave {
     static final String TENANT="platform", WORKSPACE="wave1", POLICY="wave1", PRINCIPAL="operator";
+    static final String REPORT_TASK="report.expiry";
     static final Source SOURCE=new Source("internal/wave1","0".repeat(40));
     private final JdbcGoalStore goals;
     private final JdbcAdmissionStore admission;
-    public Wave(DataSource ds){this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);}
+    private final JdbcReportStore reports;
+    public Wave(DataSource ds){
+        this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);this.reports=new JdbcReportStore(ds);
+    }
 
     static byte[] input(String goal,String task){
         return ("wave1\n"+goal+"\n"+task).getBytes(StandardCharsets.UTF_8);
@@ -41,13 +45,30 @@ public final class Wave {
 
     /** Cada item é "tarefa" ou "tarefa:dep1+dep2". */
     public void submit(String goal,String budget,Duration deadline,List<String> specs){
+        if(specs.stream().anyMatch(s->s.split(":",2)[0].equals(REPORT_TASK)))throw new IllegalArgumentException("tarefa reservada");
+        submit(goal,budget,deadline,specs,task->input(goal,task));
+    }
+    /**
+     * Relatório de validades: o texto é montado aqui, guardado e vira a entrada da tarefa.
+     * O worker só o sela sob grant e orçamento; não há ferramenta, rede nem leitura externa nova.
+     */
+    public void report(String goal,String budget,Duration deadline,java.time.LocalDate today,List<String> lines){
+        var body=ExpiryReport.render(today,lines);
+        var bytes=body.getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>4096)throw new IllegalArgumentException("relatorio acima de 4096 bytes");
+        // Antes do objetivo: o worker nunca vê a tarefa sem o texto.
+        reports.save(TENANT,goal,body);
+        submit(goal,budget,deadline,List.of(REPORT_TASK),task->bytes);
+    }
+    private void submit(String goal,String budget,Duration deadline,List<String> specs,
+                        java.util.function.Function<String,byte[]> input){
         var tasks=new ArrayList<Task>();
         var expected=new HashMap<String,String>();
         for(var spec:specs){
             var parts=spec.split(":",2);
             Set<String> deps=parts.length==1?Set.of():Set.of(parts[1].split("\\+"));
             tasks.add(new Task(1,parts[0],SOURCE,WORKSPACE,deps,50,3));
-            expected.put(parts[0],sha256(input(goal,parts[0])));
+            expected.put(parts[0],sha256(input.apply(parts[0])));
         }
         var g=new Goal(1,goal,null,"wave1",List.of(SOURCE),Set.of(Contracts.Capability.READ),
             List.of("digest deterministico"),POLICY,budget,Instant.now().plus(deadline));
@@ -70,7 +91,14 @@ public final class Wave {
             if(page.isEmpty())break;
             journal.addAll(page);after=page.getLast().seq();
         }
-        return Map.of("goal",goal,"state",goals.admissionFixtureStatus(TENANT,goal).state(),
-            "journal",journal,"evidence",goals.evidence(TENANT,goal));
+        var evidence=goals.evidence(TENANT,goal);
+        var out=new LinkedHashMap<String,Object>(Map.of("goal",goal,"state",goals.admissionFixtureStatus(TENANT,goal).state(),
+            "journal",journal,"evidence",evidence));
+        reports.find(TENANT,goal).ifPresent(body->{
+            var digest=sha256(body.getBytes(StandardCharsets.UTF_8));
+            out.put("report",body);
+            out.put("reportSealed",evidence.stream().anyMatch(e->e.taskId().equals(REPORT_TASK)&&e.digest().equals(digest)));
+        });
+        return out;
     }
 }

@@ -18,6 +18,7 @@ Um coordenador e um worker sobre o motor de laboratório. Só executa `fixture.h
 java -jar agent-orchestrator.jar migrate
 java -jar agent-orchestrator.jar delegate <budget> <unidades> <horas>
 java -jar agent-orchestrator.jar submit <objetivo> <budget> <minutos> a b:a
+java -jar agent-orchestrator.jar report <objetivo> <budget> <minutos> < validades.txt
 java -jar agent-orchestrator.jar status|export|cancel <objetivo>
 java -jar agent-orchestrator.jar revoke <grant>
 ```
@@ -36,3 +37,7 @@ Faça backup antes de `migrate`. O `delegate` imprime o identificador do grant, 
 ## Retomada
 
 Se o worker morre antes do start, o lease de 30 s expira, o coordenador reconcilia e outro worker tenta de novo (até 3 tentativas). Um worker antigo que acorda depois disso recebe `DENIED`.
+
+## Relatório de validades
+
+Uma linha `nome;AAAA-MM-DD` por credencial (nunca o valor dela); `#` comenta. O texto é montado no comando `report`, guardado em `ao_report` e selado pelo worker sob grant e orçamento. `export` mostra o relatório e `reportSealed`. Itens a menos de 14 dias saem como `ALERTA`, os vencidos como `VENCIDO`. Não há envio de aviso: o operador lê a saída. Exige `migrate` (V4), com backup antes; voltar à imagem anterior é suficiente para o rollback.

@@ -19,6 +19,7 @@ public final class Main {
              delegate <budget> <unidades> <horas>   (credencial em AO_GRANT_CREDENTIAL)
              revoke <grant>
              submit <objetivo> <budget> <minutos> <tarefa[:dep+dep]>...
+             report <objetivo> <budget> <minutos>   (linhas "nome;AAAA-MM-DD" na entrada padrão)
              status <objetivo> | export <objetivo> | cancel <objetivo>""";
 
     public static void main(String[] args) throws Exception {
@@ -42,6 +43,8 @@ public final class Main {
             case "revoke"->wave.revoke(UUID.fromString(args[1]));
             case "submit"->wave.submit(args[1],args[2],Duration.ofMinutes(Long.parseLong(args[3])),
                 List.of(args).subList(4,args.length));
+            case "report"->wave.report(args[1],args[2],Duration.ofMinutes(Long.parseLong(args[3])),LocalDate.now(ZoneOffset.UTC),
+                new String(System.in.readNBytes(8192),StandardCharsets.UTF_8).lines().toList());
             case "status"->System.out.println(json.writeValueAsString(wave.status(args[1])));
             case "export"->System.out.println(json.writeValueAsString(wave.export(args[1])));
             case "cancel"->wave.cancel(args[1]);
