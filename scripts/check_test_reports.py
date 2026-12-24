@@ -12,5 +12,5 @@ assert len(db) == 1 and int(db[0].get("tests", "0")) >= 12, "fixture de PostgreS
 admission = [s for s in suites if s.get("name", "").endswith("JdbcAdmissionStoreTest")]
 assert len(admission) == 1 and int(admission[0].get("tests", "0")) >= 14, "fixture de admissao PostgreSQL ausente"
 wave = [s for s in suites if s.get("name", "").endswith("WaveServiceTest")]
-assert len(wave) == 1 and int(wave[0].get("tests", "0")) >= 6, "fixture do servico ausente"
+assert len(wave) == 1 and int(wave[0].get("tests", "0")) >= 9, "fixture do servico ausente"
 print("PASS: testes =", sum(int(s.get("tests", "0")) for s in suites), "PostgreSQL =", db[0].get("tests"))

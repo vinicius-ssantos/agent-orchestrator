@@ -91,6 +91,30 @@ class WaveServiceTest {
         assertEquals(new JdbcAdmissionStore.Budget(1,0,1),new JdbcAdmissionStore(ds).budget(Wave.TENANT,budget));
         assertEquals(1,goals.tasks(Wave.TENANT,goal).stream().filter(t->t.state()==TaskState.COMPLETED).count());
     }
+    @Test void expiryReportIsSealedWithAlert(){
+        String budget=name("b"),goal=name("g"),cred=credential();
+        wave.delegate(budget,1,Duration.ofHours(1),cred);
+        wave.report(goal,budget,Duration.ofMinutes(5),LocalDate.of(2026,12,24),List.of("# comentario","longe;2027-03-01","pat;2026-12-31"));
+        assertEquals(false,wave.export(goal).get("reportSealed"));
+        drive(goal,coordinator(),worker(cred));
+        assertEquals(GoalState.COMPLETED,state(goal));
+        var out=wave.export(goal);
+        assertEquals(true,out.get("reportSealed"));
+        assertEquals("validades em 2026-12-24\nALERTA 2026-12-31 7d pat\nOK 2027-03-01 67d longe\n",out.get("report"));
+    }
+    @Test void revokedGrantNeverSealsReport(){
+        String budget=name("b"),goal=name("g"),cred=credential();
+        wave.revoke(wave.delegate(budget,1,Duration.ofHours(1),cred));
+        wave.report(goal,budget,Duration.ofMinutes(5),LocalDate.of(2026,12,24),List.of("pat;2026-12-31"));
+        assertNoDispatch(goal,worker(cred));
+        assertEquals(false,wave.export(goal).get("reportSealed"));
+    }
+    @Test void reportRejectsBadLinesAndReservedTask(){
+        var error=assertThrows(IllegalArgumentException.class,
+            ()->wave.report(name("g"),"b",Duration.ofMinutes(5),LocalDate.of(2026,12,24),List.of("token=abc123")));
+        assertFalse(error.getMessage().contains("abc123"));
+        assertThrows(IllegalArgumentException.class,()->wave.submit(name("g"),"b",Duration.ofMinutes(5),List.of("report.expiry")));
+    }
     @Test void cancelledGoalSettles(){
         String budget=name("b"),goal=name("g"),cred=credential();
         wave.delegate(budget,1,Duration.ofHours(1),cred);

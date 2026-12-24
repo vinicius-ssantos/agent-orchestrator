@@ -18,6 +18,7 @@ final class Loop {
     private final JdbcGoalStore goals;
     private final JdbcAdmissionStore admission;
     private final FixtureCoordinator coordinator;
+    private final JdbcReportStore reports;
     private final String worker,credential;
     final Map<Outcome,LongAdder> ticks=new ConcurrentHashMap<>();
     final LongAdder errors=new LongAdder();
@@ -25,6 +26,7 @@ final class Loop {
     Loop(DataSource ds,String worker,String credential,Duration stepDelay){
         this.goals=new JdbcGoalStore(ds);
         this.admission=new JdbcAdmissionStore(ds);
+        this.reports=new JdbcReportStore(ds);
         this.coordinator=new FixtureCoordinator(goals,new LocalHashExecutor(admission),()->pause(stepDelay));
         this.worker=worker;this.credential=credential;
     }
@@ -54,8 +56,13 @@ final class Loop {
         var map=new HashMap<String,Work>();
         for(var t:goals.tasks(Wave.TENANT,goal)){
             if(t.state()==TaskState.READY||t.state()==TaskState.ADMITTED)
-                map.put(t.taskId(),new Work(Wave.SOURCE,Wave.WORKSPACE,credential,Wave.input(goal,t.taskId())));
+                map.put(t.taskId(),new Work(Wave.SOURCE,Wave.WORKSPACE,credential,input(goal,t.taskId())));
         }
         return map;
+    }
+    private byte[] input(String goal,String task){
+        if(!task.equals(Wave.REPORT_TASK))return Wave.input(goal,task);
+        return reports.find(Wave.TENANT,goal).orElseThrow(()->new IllegalStateException("relatorio ausente"))
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 }
