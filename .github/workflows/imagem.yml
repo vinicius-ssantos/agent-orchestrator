@@ -55,12 +55,7 @@ jobs:
           run() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/target:/out" "$TRIVY" image --no-progress "$@" "ghcr.io/$GITHUB_REPOSITORY:$GITHUB_SHA"; }
           run --scanners vuln --severity CRITICAL --exit-code 1
           run --format cyclonedx --output /out/sbom.cdx.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sbom-${{ github.sha }}
-          path: target/sbom.cdx.json
-          if-no-files-found: error
-      - name: Publicar a imagem verificada
+      - name: Publicar a imagem verificada e o SBOM
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -68,3 +63,8 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "ghcr.io/$GITHUB_REPOSITORY:$GITHUB_SHA"
           docker inspect --format '{{index .RepoDigests 0}}' "ghcr.io/$GITHUB_REPOSITORY:$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          # SBOM vai para o mesmo registro: não depende da cota de artefatos do Actions.
+          printf 'FROM scratch\nCOPY sbom.cdx.json /sbom.cdx.json\n' > target/Dockerfile.sbom
+          docker build -f target/Dockerfile.sbom -t "ghcr.io/$GITHUB_REPOSITORY:$GITHUB_SHA-sbom" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" target
+          docker push "ghcr.io/$GITHUB_REPOSITORY:$GITHUB_SHA-sbom"
