@@ -1,0 +1,17 @@
+name: SDK Claude (offline)
+on:
+  pull_request:
+    paths: ['scripts/sdk_claude_probe.py', '.github/workflows/sdk.yml']
+  push:
+    branches: [main]
+    paths: ['scripts/sdk_claude_probe.py', '.github/workflows/sdk.yml']
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv /tmp/sdk && /tmp/sdk/bin/pip install -q claude-agent-sdk==0.2.205
+      - run: /tmp/sdk/bin/python -I scripts/sdk_claude_probe.py
