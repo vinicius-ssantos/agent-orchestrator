@@ -381,6 +381,18 @@ public final class JdbcGoalStore {
             return view(lockGoal(c,tenant,goal));
         });
     }
+    /** Objetivos admitidos ainda não terminais; entrada do laço do serviço. */
+    public List<String> openGoals(String tenant){
+        return tx(ds,c->query(c,"select goal_id from ao_goal where tenant=? and execution_mode='ADMISSION_FIXTURE' and state not in ('COMPLETED','CANCELLED','FAILED') order by deadline,goal_id limit 256",r->r.getString(1),id(tenant)));
+    }
+    public record Evidence(String taskId,UUID attemptId,String digest,String verifier){}
+    public List<Evidence> evidence(String tenant,String goal){
+        return tx(ds,c->{lockGoal(c,tenant,goal);return query(c,"select task_id,attempt_id,digest,verifier from ao_evidence where tenant=? and goal_id=? order by task_id",r->new Evidence(r.getString(1),r.getObject(2,UUID.class),r.getString(3),r.getString(4)),tenant,goal);});
+    }
+    /** Journal completo, paginado por sequência; não altera a outbox. */
+    public List<Event> journal(String tenant,String goal,long after){
+        return tx(ds,c->{lockGoal(c,tenant,goal);return query(c,"select seq,event_id,kind,task_id from ao_journal where tenant=? and goal_id=? and seq>? order by seq limit 256",JdbcGoalStore::rowEvent,tenant,goal,after);});
+    }
     private static Event rowEvent(ResultSet r) throws SQLException{return new Event(r.getLong(1),r.getObject(2,UUID.class),r.getString(3),r.getString(4));}
     public List<Event> pending(String tenant,String goal){
         return tx(ds,c->{lockGoal(c,tenant,goal);return query(c,"select j.seq,j.event_id,j.kind,j.task_id from ao_journal j join ao_outbox o using(tenant,goal_id,event_id) where j.tenant=? and j.goal_id=? and not o.delivered order by j.seq limit 256",JdbcGoalStore::rowEvent,tenant,goal);});

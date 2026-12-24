@@ -31,8 +31,12 @@ public final class FixtureCoordinator {
     }
     private final JdbcGoalStore goals;
     private final LocalHashExecutor executor;
-    public FixtureCoordinator(JdbcGoalStore goals,LocalHashExecutor executor){
+    private final Runnable beforeStart;
+    public FixtureCoordinator(JdbcGoalStore goals,LocalHashExecutor executor){this(goals,executor,()->{});}
+    /** beforeStart roda entre a reserva e o start; usado só para ensaios de retomada. */
+    public FixtureCoordinator(JdbcGoalStore goals,LocalHashExecutor executor,Runnable beforeStart){
         this.goals=Objects.requireNonNull(goals);this.executor=Objects.requireNonNull(executor);
+        this.beforeStart=Objects.requireNonNull(beforeStart);
     }
     public Tick tick(String tenant,String goal,String worker,Map<String,Work> configured){
         var work=Map.copyOf(configured);
@@ -71,6 +75,7 @@ public final class FixtureCoordinator {
             1,1,4096,Migration.sha256(w.input));
         try{
             if(executor.reserve(w.credential,r).status()!=Status.RESERVED)return new Tick(Outcome.UNKNOWN,l.taskId());
+            beforeStart.run();
             var result=executor.start(w.credential,r,w.input);
             if(result.status()!=Status.COMPLETED)return new Tick(Outcome.UNKNOWN,l.taskId());
             var settled=goals.reconcileAdmissionFixture(tenant,goal,l.taskId(),l.version());

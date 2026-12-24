@@ -1,0 +1,76 @@
+package br.com.vinicius.orchestrator.service;
+
+import br.com.vinicius.orchestrator.domain.Contracts;
+import br.com.vinicius.orchestrator.domain.Contracts.*;
+import br.com.vinicius.orchestrator.persistence.*;
+import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.*;
+import java.util.*;
+
+/**
+ * Onda 1: um tenant, uma fonte sintética, um workspace e a ferramenta fixture.hash.
+ * A entrada de cada tarefa é derivada da identidade dela; nada vem de modelo ou prompt.
+ */
+public final class Wave {
+    static final String TENANT="platform", WORKSPACE="wave1", POLICY="wave1", PRINCIPAL="operator";
+    static final Source SOURCE=new Source("internal/wave1","0".repeat(40));
+    private final JdbcGoalStore goals;
+    private final JdbcAdmissionStore admission;
+    public Wave(DataSource ds){this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);}
+
+    static byte[] input(String goal,String task){
+        return ("wave1\n"+goal+"\n"+task).getBytes(StandardCharsets.UTF_8);
+    }
+    static String sha256(byte[] bytes){
+        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}
+        catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+    }
+
+    /** Delegação explícita do operador: orçamento imutável e grant com validade curta. */
+    public UUID delegate(String budget,long units,Duration ttl,String credential){
+        if(ttl.isNegative()||ttl.isZero()||ttl.compareTo(Duration.ofDays(7))>0)throw new IllegalArgumentException("ttl ate 7 dias");
+        admission.createBudget(TENANT,budget,units);
+        UUID grant=UUID.randomUUID();
+        admission.provisionGrant(new JdbcAdmissionStore.Grant(TENANT,grant,PRINCIPAL,SOURCE,WORKSPACE,POLICY,budget,Instant.now().plus(ttl)),credential);
+        return grant;
+    }
+    public void revoke(UUID grant){admission.revoke(TENANT,grant);}
+
+    /** Cada item é "tarefa" ou "tarefa:dep1+dep2". */
+    public void submit(String goal,String budget,Duration deadline,List<String> specs){
+        var tasks=new ArrayList<Task>();
+        var expected=new HashMap<String,String>();
+        for(var spec:specs){
+            var parts=spec.split(":",2);
+            Set<String> deps=parts.length==1?Set.of():Set.of(parts[1].split("\\+"));
+            tasks.add(new Task(1,parts[0],SOURCE,WORKSPACE,deps,50,3));
+            expected.put(parts[0],sha256(input(goal,parts[0])));
+        }
+        var g=new Goal(1,goal,null,"wave1",List.of(SOURCE),Set.of(Contracts.Capability.READ),
+            List.of("digest deterministico"),POLICY,budget,Instant.now().plus(deadline));
+        goals.submitAdmissionFixture(TENANT,g,new Plan(1,goal,1,tasks),expected);
+    }
+    public void cancel(String goal){
+        var g=goals.admissionFixtureStatus(TENANT,goal);
+        goals.requestCancel(TENANT,goal,g.version());
+    }
+    public Map<String,Object> status(String goal){
+        var g=goals.admissionFixtureStatus(TENANT,goal);
+        return Map.of("goal",goal,"state",g.state(),"tasks",goals.tasks(TENANT,goal));
+    }
+    /** Evidência sem segredos: journal completo e digests qualificados. */
+    public Map<String,Object> export(String goal){
+        var journal=new ArrayList<JdbcGoalStore.Event>();
+        long after=0;
+        while(true){
+            var page=goals.journal(TENANT,goal,after);
+            if(page.isEmpty())break;
+            journal.addAll(page);after=page.getLast().seq();
+        }
+        return Map.of("goal",goal,"state",goals.admissionFixtureStatus(TENANT,goal).state(),
+            "journal",journal,"evidence",goals.evidence(TENANT,goal));
+    }
+}
