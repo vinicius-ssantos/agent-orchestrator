@@ -41,7 +41,7 @@ public final class Main {
                 var token=env.get("AO_GITHUB_TOKEN");
                 var github=token==null||token.isBlank()?null
                     :new GitHubPr(env.getOrDefault("AO_GITHUB_API","https://api.github.com"),token,env.get("AO_GITHUB_PROXY"));
-                serve(new Loop(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),github),env);
+                serve(new Loop(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),github,github==null?null:KeContext.fromEnv(env)),env);
             }
             case "delegate"->System.out.println(wave.delegate(args[1],Long.parseLong(args[2]),
                 Duration.ofHours(Long.parseLong(args[3])),required(env,"AO_GRANT_CREDENTIAL")));

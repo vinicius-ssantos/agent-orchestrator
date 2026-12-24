@@ -30,7 +30,7 @@ final class GitHubPr {
         this.http=builder.build();
     }
     /** Retorna a URL do PR. Lança se não conseguir confirmar. */
-    String open(PrRequest r,String digest){
+    String open(PrRequest r,String digest,java.util.function.Supplier<String> context){
         var repo="/repos/"+r.repository();
         var branch="ao/"+digest.substring(0,16);
         var existing=find(r,repo,branch);
@@ -54,7 +54,7 @@ final class GitHubPr {
             if(written.status!=200&&written.status!=201)throw failure(written);
         }
         var pull=send("POST",repo+"/pulls",Map.of("title",r.title(),"head",branch,"base",base,
-            "body","Aberto pelo Agent Orchestrator, objetivo `"+r.goal()+"`. Regras "+PrPolicy.VERSION+" aplicadas. Revisar antes do merge."));
+            "body","Aberto pelo Agent Orchestrator, objetivo `"+r.goal()+"`. Regras "+PrPolicy.VERSION+" aplicadas. Revisar antes do merge."+context.get()));
         if(pull.status==201)return pull.body.get("html_url").asString();
         var again=find(r,repo,branch);
         if(again!=null)return again;
