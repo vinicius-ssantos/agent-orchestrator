@@ -22,11 +22,13 @@ final class PrPolicy {
         Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----"),
         Pattern.compile("eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}"));
     private PrPolicy(){}
+    static void refuseSecrets(String text){
+        if(SECRETS.stream().anyMatch(p->p.matcher(text).find()))
+            throw new IllegalArgumentException("regra "+VERSION+": parece conter segredo");
+    }
     static void check(PrRequest r){
         var name=r.path().substring(r.path().lastIndexOf('/')+1).toLowerCase(Locale.ROOT);
         if(PROTECTED.contains(name))throw new IllegalArgumentException("regra "+VERSION+": arquivo protegido");
-        for(var text:List.of(r.title(),r.content(),r.path(),r.goal()))
-            if(SECRETS.stream().anyMatch(p->p.matcher(text).find()))
-                throw new IllegalArgumentException("regra "+VERSION+": parece conter segredo");
+        for(var text:List.of(r.title(),r.content(),r.path(),r.goal()))refuseSecrets(text);
     }
 }

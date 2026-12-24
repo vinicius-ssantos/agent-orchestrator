@@ -2,7 +2,7 @@
 
 Escolha do operador: Claude primeiro, no lugar do Codex. Versão fixada: `claude-agent-sdk==0.2.205` (Python, traz o Claude Code 2.1.358).
 
-Autenticação: **chave de API**. A documentação de uso do Agent SDK indica chave de API para quem constrói com ele (https://code.claude.com/docs/en/legal-and-compliance); o uso de assinatura em automação própria não está claramente permitido nem proibido, então não é usado.
+Autenticação: **assinatura Claude Pro**, por decisão do operador. Ver [EXECUTOR-CLAUDE.md](EXECUTOR-CLAUDE.md). (A primeira versão deste documento indicava chave de API, com base só nas páginas do Agent SDK.)
 
 ## Matriz de capacidade
 Obtida com `scripts/sdk_claude_probe.py`: SDK real contra uma API **simulada** local, sem chave e sem custo.
@@ -19,7 +19,7 @@ Obtida com `scripts/sdk_claude_probe.py`: SDK real contra uma API **simulada** l
 | Ferramentas extras | o cliente envia também `DeferredToolPlaceholder` | não presumir a lista exata |
 
 ## Não verificado
-- Qualquer chamada real: **BLOCKED** até existir chave e limite de gasto.
+- Qualquer chamada real: **BLOCKED** até existir o token da assinatura.
 - Sandbox de sistema operacional (opção `sandbox` existe, não testada).
 - Objetivo nativo (`/goal`) por API: não há opção com esse nome em `ClaudeAgentOptions`; não se presume suporte.
 - Crash do processo do SDK no meio de uma tarefa (fica para o AO-15).

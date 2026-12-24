@@ -22,10 +22,12 @@ public final class Wave {
     private final JdbcAdmissionStore admission;
     private final JdbcReportStore reports;
     private final JdbcPrStore prs;
+    private final JdbcClaudeStore asks;
     public Wave(DataSource ds){
-        this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);this.reports=new JdbcReportStore(ds);this.prs=new JdbcPrStore(ds);
+        this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);this.reports=new JdbcReportStore(ds);this.prs=new JdbcPrStore(ds);this.asks=new JdbcClaudeStore(ds);
     }
-    static final String PR_TASK="github.pr";
+    static final String PR_TASK="github.pr", CLAUDE_TASK="claude.ask";
+    static final Source CLAUDE_SOURCE=new Source("internal/claude","0".repeat(40));
     static Source repository(String name){return new Source(name,"0".repeat(40));}
 
     static byte[] input(String goal,String task){
@@ -51,11 +53,26 @@ public final class Wave {
         admission.provisionGrant(new JdbcAdmissionStore.Grant(TENANT,grant,PRINCIPAL,source,WORKSPACE,POLICY,budget,Instant.now().plus(ttl)),credential,tool);
         return grant;
     }
+    /** Autoriza perguntas ao Claude pela assinatura; cada pergunta consome uma unidade. */
+    public UUID delegateClaude(String budget,long units,Duration ttl,String credential){
+        return delegate(budget,units,ttl,credential,CLAUDE_SOURCE,CLAUDE_TASK);
+    }
+    public void ask(String goal,String budget,Duration deadline,String prompt,String resume){
+        var request=new ClaudeRequest(goal,prompt,resume);
+        PrPolicy.refuseSecrets(prompt);
+        var body=request.body();
+        asks.save(TENANT,goal,body);
+        var task=new Task(1,CLAUDE_TASK,CLAUDE_SOURCE,WORKSPACE,Set.of(),50,1);
+        var g=new Goal(1,goal,null,"claude.ask",List.of(CLAUDE_SOURCE),Set.of(Contracts.Capability.READ),
+            List.of("resposta guardada"),POLICY,budget,Instant.now().plus(deadline));
+        goals.submitAdmissionFixture(TENANT,g,new Plan(1,goal,1,List.of(task)),
+            Map.of(CLAUDE_TASK,sha256(body.getBytes(StandardCharsets.UTF_8))));
+    }
     public void revoke(UUID grant){admission.revoke(TENANT,grant);}
 
     /** Cada item é "tarefa" ou "tarefa:dep1+dep2". */
     public void submit(String goal,String budget,Duration deadline,List<String> specs){
-        if(specs.stream().map(s->s.split(":",2)[0]).anyMatch(s->s.equals(REPORT_TASK)||s.equals(PR_TASK)))throw new IllegalArgumentException("tarefa reservada");
+        if(specs.stream().map(s->s.split(":",2)[0]).anyMatch(s->s.equals(REPORT_TASK)||s.equals(PR_TASK)||s.equals(CLAUDE_TASK)))throw new IllegalArgumentException("tarefa reservada");
         submit(goal,budget,deadline,specs,task->input(goal,task));
     }
     /**
@@ -119,6 +136,12 @@ public final class Wave {
         var out=new LinkedHashMap<String,Object>(Map.of("goal",goal,"state",goals.admissionFixtureStatus(TENANT,goal).state(),
             "journal",journal,"evidence",evidence));
         prs.find(TENANT,goal).map(JdbcPrStore.Pr::url).ifPresent(url->out.put("pullRequest",url));
+        asks.find(TENANT,goal).ifPresent(run->{
+            var claude=new LinkedHashMap<String,Object>();
+            claude.put("outcome",run.outcome());claude.put("answer",run.answer());
+            claude.put("sessionId",run.sessionId());claude.put("usage",run.usage());
+            out.put("claude",claude);
+        });
         reports.find(TENANT,goal).ifPresent(body->{
             var digest=sha256(body.getBytes(StandardCharsets.UTF_8));
             out.put("report",body);

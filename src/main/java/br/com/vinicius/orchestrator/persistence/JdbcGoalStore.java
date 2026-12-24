@@ -173,7 +173,7 @@ public final class JdbcGoalStore {
         return claim(tenant,goal,worker,lease,null);
     }
     private Optional<Lease> claim(String tenant,String goal,String worker,Duration lease,Set<String> configured){
-        id(worker);long ms=lease.toMillis();if(ms<100||ms>60000)throw new IllegalArgumentException("lease 100..60000ms");
+        id(worker);long ms=lease.toMillis();if(ms<100||ms>150000)throw new IllegalArgumentException("lease 100..150000ms");
         return tx(ds,c->{
             G g=lockGoal(c,tenant,goal);active(g,now(c));
             if(configured!=null)cas(g.mode().equals("ADMISSION_FIXTURE"));
