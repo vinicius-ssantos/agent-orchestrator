@@ -210,4 +210,39 @@ class JdbcAdmissionStoreTest {
         assertEquals(Status.CANCELLED,executor.cancel(f.credential(),f.request().operationId()).status());
         assertEquals(new JdbcAdmissionStore.Budget(1,0,0),store.budget(tenant,budget));
     }
+    private Request withDeadline(Request r,Instant deadline){
+        return new Request(1,r.operationId(),r.goalId(),r.taskId(),r.attemptId(),r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.source(),r.workspaceRef(),r.capability(),r.tool(),deadline,1,1,r.maxInputBytes(),r.inputDigest());
+    }
+    @Test void excessIsDeniedWithoutReservation(){
+        var f=fixture("g","r");var r=f.request();
+        // além do lease e do grant, e já vencido
+        assertThrows(JdbcAdmissionStore.Denied.class,()->executor.reserve(f.credential(),withDeadline(r,Instant.now().plusSeconds(600))));
+        assertThrows(JdbcAdmissionStore.Denied.class,()->executor.reserve(f.credential(),withDeadline(r,Instant.now().minusSeconds(1))));
+        // mais de um turno, mais de uma chamada ou entrada acima do teto nem viram pedido
+        assertThrows(IllegalArgumentException.class,()->new Request(1,r.operationId(),r.goalId(),r.taskId(),r.attemptId(),r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.source(),r.workspaceRef(),r.capability(),r.tool(),r.deadline(),2,1,4096,r.inputDigest()));
+        assertThrows(IllegalArgumentException.class,()->new Request(1,r.operationId(),r.goalId(),r.taskId(),r.attemptId(),r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.source(),r.workspaceRef(),r.capability(),r.tool(),r.deadline(),1,2,4096,r.inputDigest()));
+        assertThrows(IllegalArgumentException.class,()->new Request(1,r.operationId(),r.goalId(),r.taskId(),r.attemptId(),r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.source(),r.workspaceRef(),r.capability(),r.tool(),r.deadline(),1,1,4097,r.inputDigest()));
+        assertEquals(new JdbcAdmissionStore.Budget(1,0,0),store.budget(tenant,budget));
+        // com o orçamento gasto, a mesma credencial deixa de ser admissível
+        executor.reserve(f.credential(),r);executor.start(f.credential(),r,INPUT);
+        assertFalse(store.admissible(f.credential()));
+        var next=fixture("g2","r2");
+        assertThrows(JdbcAdmissionStore.Denied.class,()->executor.reserve(next.credential(),next.request()));
+        assertEquals(new JdbcAdmissionStore.Budget(1,0,1),store.budget(tenant,budget));
+    }
+    @Test void deadlinePassedAfterReserveBlocksStart() throws Exception {
+        var f=fixture("g","r");var r=withDeadline(f.request(),Instant.now().plusSeconds(2));
+        executor.reserve(f.credential(),r);
+        Thread.sleep(2200);
+        assertThrows(JdbcAdmissionStore.Denied.class,()->executor.start(f.credential(),r,INPUT));
+        assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
+    }
+    @Test void grantForOneToolNeverDispatchesAnother(){
+        var f=fixture("g","r");
+        byte[] token=new byte[32];new SecureRandom().nextBytes(token);String other=Base64.getUrlEncoder().withoutPadding().encodeToString(token);
+        store.provisionGrant(new JdbcAdmissionStore.Grant(tenant,UUID.randomUUID(),"principal",SOURCE,"r","policy",budget,Instant.now().plusSeconds(90)),other,"github.pr");
+        assertThrows(JdbcAdmissionStore.Denied.class,()->executor.reserve(other,f.request()));
+        assertThrows(JdbcAdmissionStore.Denied.class,()->store.provisionGrant(new JdbcAdmissionStore.Grant(tenant,UUID.randomUUID(),"principal",SOURCE,"r","policy",budget,Instant.now().plusSeconds(90)),"y".repeat(43),"shell.exec"));
+        assertEquals(new JdbcAdmissionStore.Budget(1,0,0),store.budget(tenant,budget));
+    }
 }
