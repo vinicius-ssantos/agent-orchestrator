@@ -1,6 +1,7 @@
 package br.com.vinicius.orchestrator.service;
 
 import br.com.vinicius.orchestrator.domain.Contracts.TaskState;
+import br.com.vinicius.orchestrator.domain.ExecutionContracts.Capability;
 import br.com.vinicius.orchestrator.persistence.*;
 import br.com.vinicius.orchestrator.persistence.FixtureCoordinator.Outcome;
 import br.com.vinicius.orchestrator.persistence.FixtureCoordinator.Work;
@@ -19,15 +20,24 @@ final class Loop {
     private final JdbcAdmissionStore admission;
     private final FixtureCoordinator coordinator;
     private final JdbcReportStore reports;
+    private final JdbcPrStore prs;
+    private final String tool;
     private final String worker,credential;
     final Map<Outcome,LongAdder> ticks=new ConcurrentHashMap<>();
     final LongAdder errors=new LongAdder();
 
     Loop(DataSource ds,String worker,String credential,Duration stepDelay){
+        this(ds,worker,credential,stepDelay,null);
+    }
+    /** Com github, o processo executa só github.pr; sem ele, só fixture.hash. */
+    Loop(DataSource ds,String worker,String credential,Duration stepDelay,GitHubPr github){
+        this.prs=new JdbcPrStore(ds);
+        this.tool=(github==null?Capability.FIXTURE_HASH:Capability.GITHUB_PR).tool();
         this.goals=new JdbcGoalStore(ds);
         this.admission=new JdbcAdmissionStore(ds);
         this.reports=new JdbcReportStore(ds);
-        this.coordinator=new FixtureCoordinator(goals,new LocalHashExecutor(admission),()->pause(stepDelay));
+        var executor=github==null?new LocalHashExecutor(admission):new LocalHashExecutor(admission,bytes->open(github,bytes));
+        this.coordinator=new FixtureCoordinator(goals,executor,()->pause(stepDelay));
         this.worker=worker;this.credential=credential;
     }
     private static void pause(Duration d){
@@ -52,13 +62,27 @@ final class Loop {
     }
     /** Grant ausente, revogado, expirado ou sem orçamento: mapa vazio, zero claim. */
     private Map<String,Work> work(String goal){
-        if(credential==null||!admission.admissible(credential))return Map.of();
+        if(credential==null)return Map.of();
+        var scope=admission.scope(credential).orElse(null);
+        if(scope==null||!scope.tool().equals(tool))return Map.of();
+        var pr=prs.find(Wave.TENANT,goal).orElse(null);
+        if(pr!=null&&!(tool.equals(Capability.GITHUB_PR.tool())&&PrRequest.parse(pr.body()).repository().equals(scope.repository())))return Map.of();
+        if(pr==null&&!tool.equals(Capability.FIXTURE_HASH.tool()))return Map.of();
         var map=new HashMap<String,Work>();
         for(var t:goals.tasks(Wave.TENANT,goal)){
             if(t.state()==TaskState.READY||t.state()==TaskState.ADMITTED)
-                map.put(t.taskId(),new Work(Wave.SOURCE,Wave.WORKSPACE,credential,input(goal,t.taskId())));
+                map.put(t.taskId(),pr==null?new Work(Wave.SOURCE,Wave.WORKSPACE,credential,input(goal,t.taskId()))
+                    :new Work(Wave.repository(scope.repository()),Wave.WORKSPACE,credential,
+                        pr.body().getBytes(java.nio.charset.StandardCharsets.UTF_8),Capability.GITHUB_PR));
         }
         return map;
+    }
+    /** Só devolve o hash depois que o PR existe e a URL foi guardada. */
+    private String open(GitHubPr github,byte[] bytes){
+        var body=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
+        var request=PrRequest.parse(body);
+        prs.url(Wave.TENANT,request.goal(),github.open(request,Wave.sha256(bytes)));
+        return Wave.sha256(bytes);
     }
     private byte[] input(String goal,String task){
         if(!task.equals(Wave.REPORT_TASK))return Wave.input(goal,task);

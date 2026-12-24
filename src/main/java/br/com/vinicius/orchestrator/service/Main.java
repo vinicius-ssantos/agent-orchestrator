@@ -15,9 +15,11 @@ import java.util.concurrent.TimeUnit;
 /** Único ponto de entrada: papéis de longa duração e comandos do operador (sem rota pública). */
 public final class Main {
     private static final String USAGE="""
-        uso: coordinator | worker | migrate
+        uso: coordinator | worker (com AO_GITHUB_TOKEN, só abre PRs) | migrate
              delegate <budget> <unidades> <horas>   (credencial em AO_GRANT_CREDENTIAL)
+             delegate-pr <budget> <unidades> <horas> <dono/repo>
              revoke <grant>
+             pr <objetivo> <budget> <minutos> <dono/repo> <caminho.md> <titulo>   (texto novo na entrada padrão)
              submit <objetivo> <budget> <minutos> <tarefa[:dep+dep]>...
              report <objetivo> <budget> <minutos>   (linhas "nome;AAAA-MM-DD" na entrada padrão)
              status <objetivo> | export <objetivo> | cancel <objetivo>""";
@@ -36,10 +38,17 @@ public final class Main {
             case "worker"->{
                 long delay=Long.parseLong(env.getOrDefault("AO_STEP_DELAY_MS","0"));
                 if(delay<0||delay>120_000)throw new IllegalArgumentException("AO_STEP_DELAY_MS 0..120000");
-                serve(new Loop(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay)),env);
+                var token=env.get("AO_GITHUB_TOKEN");
+                var github=token==null||token.isBlank()?null
+                    :new GitHubPr(env.getOrDefault("AO_GITHUB_API","https://api.github.com"),token,env.get("AO_GITHUB_PROXY"));
+                serve(new Loop(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),github),env);
             }
             case "delegate"->System.out.println(wave.delegate(args[1],Long.parseLong(args[2]),
                 Duration.ofHours(Long.parseLong(args[3])),required(env,"AO_GRANT_CREDENTIAL")));
+            case "delegate-pr"->System.out.println(wave.delegatePr(args[1],Long.parseLong(args[2]),
+                Duration.ofHours(Long.parseLong(args[3])),required(env,"AO_GRANT_CREDENTIAL"),args[4]));
+            case "pr"->wave.pr(args[1],args[2],Duration.ofMinutes(Long.parseLong(args[3])),args[4],args[5],args[6],
+                new String(System.in.readNBytes(8192),StandardCharsets.UTF_8));
             case "revoke"->wave.revoke(UUID.fromString(args[1]));
             case "submit"->wave.submit(args[1],args[2],Duration.ofMinutes(Long.parseLong(args[3])),
                 List.of(args).subList(4,args.length));

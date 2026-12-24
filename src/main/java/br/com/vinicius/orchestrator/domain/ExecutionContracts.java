@@ -8,7 +8,12 @@ import static br.com.vinicius.orchestrator.domain.Contracts.*;
 /** Porta v1 de execução. Intenção, nunca identidade/grant. Somente capacidade de laboratório nesta fase. */
 public final class ExecutionContracts {
     private ExecutionContracts(){}
-    public enum Capability { FIXTURE_HASH }
+    public enum Capability {
+        FIXTURE_HASH("fixture.hash"), GITHUB_PR("github.pr");
+        private final String tool;
+        Capability(String tool){this.tool=tool;}
+        public String tool(){return tool;}
+    }
     public enum Status { RESERVED, STARTED, COMPLETED, CANCELLED, UNKNOWN }
     public enum UsageStatus { KNOWN, UNKNOWN }
     public record Request(int schemaVersion,UUID operationId,String goalId,String taskId,UUID attemptId,
@@ -20,7 +25,7 @@ public final class ExecutionContracts {
             Objects.requireNonNull(operationId);Objects.requireNonNull(attemptId);
             Contracts.id(goalId);Contracts.id(taskId);Contracts.id(workerId);Contracts.id(workspaceRef);
             Objects.requireNonNull(source);Objects.requireNonNull(deadline);
-            if(expectedFence<1||expectedTaskVersion<0||capability!=Capability.FIXTURE_HASH||!"fixture.hash".equals(tool)
+            if(expectedFence<1||expectedTaskVersion<0||capability==null||!capability.tool().equals(tool)
                 ||maxTurns!=1||maxToolCalls!=1||maxInputBytes<1||maxInputBytes>4096
                 ||inputDigest==null||!inputDigest.matches("[0-9a-f]{64}"))
                 throw new IllegalArgumentException("contrato de fixture invalido");

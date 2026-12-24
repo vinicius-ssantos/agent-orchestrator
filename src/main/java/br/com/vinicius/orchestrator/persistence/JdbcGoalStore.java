@@ -103,7 +103,7 @@ public final class JdbcGoalStore {
     /** Somente provisionador interno confiável; expectativas fixadas antes de qualquer execução. */
     public GoalView submitAdmissionFixture(String tenant,Goal goal,Plan plan,Map<String,String> expectedDigests){
         var expected=Map.copyOf(expectedDigests);
-        if(!goal.requestedCapabilities().equals(Set.of(Capability.READ))
+        if(!(goal.requestedCapabilities().equals(Set.of(Capability.READ))||goal.requestedCapabilities().equals(Set.of(Capability.EDIT_WORKSPACE)))
             ||!expected.keySet().equals(new HashSet<>(plan.tasks().stream().map(Task::taskId).toList()))
             ||expected.values().stream().anyMatch(s->!s.matches("[0-9a-f]{64}")))
             throw new IllegalArgumentException("expectativa de fixture invalida");

@@ -20,7 +20,7 @@ public final class Migration {
     /** Execução explícita; migrations append-only, verificar checksums anteriores antes de avançar. */
     public static void apply(DataSource ds) {
         var migrations=List.of(resource("V1__durable_goal.sql"),resource("V2__fixture_admission.sql"),resource("V3__admission_reconciliation.sql"),
-            resource("V4__report.sql"));
+            resource("V4__report.sql"),resource("V5__github_pr.sql"));
         Sql.tx(ds,c->{
             try(var st=c.createStatement()){
                 st.setQueryTimeout(30);

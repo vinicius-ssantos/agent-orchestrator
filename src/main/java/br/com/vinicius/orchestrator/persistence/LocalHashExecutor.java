@@ -3,14 +3,17 @@ package br.com.vinicius.orchestrator.persistence;
 import br.com.vinicius.orchestrator.domain.ExecutionContracts.*;
 import java.util.*;
 
-/** Executor real determinístico: apenas hash de bytes, sem shell, rede, SDK ou alteração de workspace. */
+/**
+ * Executor sob admissão. Por padrão só faz o hash dos bytes. Um runner com efeito externo
+ * deve ser idempotente e devolver o hash da entrada só depois de confirmar o efeito.
+ */
 public final class LocalHashExecutor implements ExecutorPort {
-    @FunctionalInterface interface HashRunner {String hash(byte[] bytes);}
+    @FunctionalInterface public interface HashRunner {String hash(byte[] bytes);}
     private final JdbcAdmissionStore admission;
     private final HashRunner runner;
     public LocalHashExecutor(JdbcAdmissionStore admission){this(admission,Migration::sha256);}
-    // Injeção somente interna para testes de falha/revogação; não configurável pelo pedido.
-    LocalHashExecutor(JdbcAdmissionStore admission,HashRunner runner){
+    // Escolhido pelo processo (nunca pelo pedido).
+    public LocalHashExecutor(JdbcAdmissionStore admission,HashRunner runner){
         this.admission=Objects.requireNonNull(admission);this.runner=Objects.requireNonNull(runner);
     }
     @Override public Result reserve(String credential,Request request){return admission.reserve(credential,request);}

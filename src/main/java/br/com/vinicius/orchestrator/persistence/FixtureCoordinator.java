@@ -20,7 +20,12 @@ public final class FixtureCoordinator {
         private final Source source;
         private final String workspace,credential;
         private final byte[] input;
+        private final ExecutionContracts.Capability capability;
         public Work(Source source,String workspace,String credential,byte[] input){
+            this(source,workspace,credential,input,ExecutionContracts.Capability.FIXTURE_HASH);
+        }
+        public Work(Source source,String workspace,String credential,byte[] input,ExecutionContracts.Capability capability){
+            this.capability=Objects.requireNonNull(capability);
             this.source=Objects.requireNonNull(source);
             if(workspace==null||!workspace.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,95}")
                 ||credential==null||!credential.matches("[A-Za-z0-9_-]{43,128}")
@@ -71,7 +76,7 @@ public final class FixtureCoordinator {
         // Identidade de operação por tentativa, não pelo texto ou resultado do modelo.
         var operation=UUID.nameUUIDFromBytes(("ao-fixture-v1:"+tenant+":"+goal+":"+l.attemptId()).getBytes(StandardCharsets.UTF_8));
         var r=new Request(1,operation,goal,l.taskId(),l.attemptId(),l.worker(),l.fence(),l.version(),
-            w.source,w.workspace,ExecutionContracts.Capability.FIXTURE_HASH,"fixture.hash",l.expires().minusMillis(100),
+            w.source,w.workspace,w.capability,w.capability.tool(),l.expires().minusMillis(100),
             1,1,4096,Migration.sha256(w.input));
         try{
             if(executor.reserve(w.credential,r).status()!=Status.RESERVED)return new Tick(Outcome.UNKNOWN,l.taskId());
