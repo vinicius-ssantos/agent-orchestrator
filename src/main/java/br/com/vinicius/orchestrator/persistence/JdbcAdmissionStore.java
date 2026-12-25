@@ -68,6 +68,11 @@ public final class JdbcAdmissionStore {
         if(!admissible(credential))return Optional.empty();
         return tx(ds,c->query(c,"select tool,repository from ao_grant where token_hash=?",r->new Scope(r.getString(1),r.getString(2)),tokenHash(credential)).stream().findFirst());
     }
+    /** O grant só paga objetivos do próprio orçamento; o de outro não pode gastar tentativa. */
+    public boolean funds(String tenant,String goal,String credential){
+        id(tenant);id(goal);
+        return tx(ds,c->count(c,"select count(*) from ao_grant gr join ao_goal g on g.tenant=gr.tenant and g.goal_payload::jsonb->>'budgetRef'=gr.budget_id where gr.token_hash=? and g.tenant=? and g.goal_id=?",tokenHash(credential),tenant,goal)==1);
+    }
     /** Pré-verificação antes do claim; reserve/begin/complete continuam sendo a barreira. */
     public boolean admissible(String credential){
         if(credential==null||!credential.matches("[A-Za-z0-9_-]{43,128}"))return false;

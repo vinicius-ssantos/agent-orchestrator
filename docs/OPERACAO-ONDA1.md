@@ -30,7 +30,7 @@ Faça backup antes de `migrate`. O `delegate` imprime o identificador do grant, 
 - A delegação é um grant local criado pelo operador. **Não** há identidade externa qualificada: AO-11 permanece aberta.
 - O orçamento conta unidades de laboratório, sem valor monetário: AO-13 permanece aberta.
 - AO-12 (workspace, sandbox, egress) não foi implementada.
-- Grant com validade de até 7 dias. Sem grant válido ou sem saldo, o worker não reivindica tarefas.
+- Grant com validade de até 7 dias. Sem grant válido ou sem saldo, o worker não reivindica tarefas. O mesmo vale para objetivo de um orçamento diferente do do grant: ele fica parado, sem gastar tentativas, até um worker com o orçamento certo ou até o prazo.
 - Operação interrompida depois do start fica `UNKNOWN`, sem retry automático, e segura o workspace até análise. Não há comando para resolvê-la.
 - Os recursos são serializados por um único workspace: uma tarefa em execução por vez.
 
