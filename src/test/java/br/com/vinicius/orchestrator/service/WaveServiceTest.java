@@ -71,6 +71,16 @@ class WaveServiceTest {
         wave.revoke(grant);
         assertNoDispatch(goal,worker(cred));
     }
+    @Test void goalFromAnotherBudgetIsNotClaimed(){
+        String mine=name("b"),other=name("b"),goal=name("g"),cred=credential(),owner=credential();
+        wave.delegate(mine,3,Duration.ofHours(1),cred);
+        wave.delegate(other,3,Duration.ofHours(1),owner);
+        wave.submit(goal,other,Duration.ofMinutes(5),List.of("a"));
+        assertNoDispatch(goal,worker(cred));
+        // Sem tentativa gasta, o worker do orçamento certo ainda conclui o objetivo.
+        drive(goal,coordinator(),worker(owner));
+        assertEquals(GoalState.COMPLETED,state(goal));
+    }
     @Test void expiredGrantMeansZeroDispatch() throws Exception {
         String budget=name("b"),goal=name("g"),cred=credential();
         wave.delegate(budget,1,Duration.ofMillis(200),cred);

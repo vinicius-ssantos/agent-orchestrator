@@ -78,11 +78,12 @@ final class Loop {
         }
         return progressed;
     }
-    /** Grant ausente, revogado, expirado ou sem orçamento: mapa vazio, zero claim. */
+    /** Grant ausente, revogado, expirado, sem saldo ou de outro orçamento: mapa vazio, zero claim. */
     private Map<String,Work> work(String goal){
         if(credential==null)return Map.of();
         var scope=admission.scope(credential).orElse(null);
         if(scope==null||!scope.tool().equals(tool))return Map.of();
+        if(!admission.funds(Wave.TENANT,goal,credential))return Map.of();
         var ask=asks.find(Wave.TENANT,goal).orElse(null);
         if(ask!=null||claude!=null)return claudeWork(goal,scope,ask);
         var pr=prs.find(Wave.TENANT,goal).orElse(null);
