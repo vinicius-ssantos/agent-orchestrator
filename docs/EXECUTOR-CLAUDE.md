@@ -22,7 +22,7 @@ Sidecar Python (`runner/claude`) no pod do worker, em `127.0.0.1`; o token exist
 | Autenticação e modalidade | recusa subir com chave de API, gateway, Bedrock, Vertex ou Foundry; aborta se `apiKeySource` não for `none` |
 | Sessões | `ask ... <objetivo-anterior>` exige o mesmo grant ativo que concluiu o objetivo anterior. A sessão vive no disco do pod e se perde quando ele é recriado |
 | Concorrência | `AO_CLAUDE_CONCURRENCY` (padrão 1); o worker Java processa uma tarefa por vez |
-| Streaming | o executor emite NDJSON (`start`, `text`, `quota`, `result`/`error`); o worker guarda só o resultado |
+| Streaming | o executor emite NDJSON (`start`, `text`, `quota`, `result`/`error`); o worker valida o lote de até 4 MiB em até 115 segundos e guarda só o resultado final |
 | MCP | `AO_CLAUDE_MCP` aponta um JSON `{"servers":{},"allowedTools":[]}`; sem ele, nenhuma ferramenta |
 | Franquia esgotada | pausa até a hora de reinício; `/ready` responde 503 e nada novo é reivindicado |
 | Falha ou interrupção | uma tentativa; a tarefa falha, a unidade fica retida, nada é repetido sozinho; prazo de 100 s |
@@ -35,13 +35,19 @@ ask <objetivo> <budget> <minutos> [objetivo-anterior]   < pergunta.txt
 export <objetivo>
 ```
 
-## Não verificado
-- Nenhuma chamada com a assinatura real; os testes usam o SDK real contra uma API simulada.
-- Implantação na VPS (falta imagem publicada, egresso para `api.anthropic.com` e o Secret).
-- MCP com servidor real, expiração do token e comportamento real no fim da franquia.
+## Evidências e pendências
+- A implantação e a pergunta real de 24/12 estão registradas no [relato da VPS](https://github.com/vinicius-ssantos/personal-platform-infra/blob/main/openspec/changes/vps-m9-onda2-acao-real/proposal.md). Os testes de CI usam API simulada.
+- Falta validar a retomada com a assinatura real após estas mudanças.
+- Permanecem sem validação MCP com servidor real, expiração do token e comportamento real no fim da franquia.
 
 ## Isolamento de sessões (AO-11)
 
 O worker consulta a admissão anterior antes de reivindicar uma retomada e novamente antes de enviar a pergunta. Só usa uma sessão com identificador preenchido, resposta bem-sucedida, admissão e objetivo concluídos no mesmo tenant e grant. Compartilhar o orçamento não concede acesso. Se a verificação inicial falhar, o objetivo aguarda até o prazo sem consumir tentativas. Para iniciar uma conversa nova, omita o objetivo anterior.
 
 O catálogo local associa cada ferramenta à ação exigida. A verificação antes da reivindicação confere também fonte, workspace, política e saldo. A reserva e o despacho mantêm suas próprias verificações transacionais. A identidade externa por workload permanece pendente em AO-11.
+
+## Fronteira HTTP do executor (AO-15)
+
+O cliente aplica o prazo até o fim do corpo, inclusive após os cabeçalhos. A consulta de disponibilidade tem limite de 1 KiB e três segundos. Cada evento da execução termina com LF. O cliente exige um único evento terminal na última linha. Um erro não pode se declarar sucesso pelo campo `kind`. Só aceita texto de até 256 KiB, sessão válida e contagens inteiras não negativas ou desconhecidas em `usage`. O limite de bytes inclui os eventos de progresso.
+
+A interrupção da leitura não confirma o encerramento do SDK. A operação permanece sujeita à reconciliação do motor. Não há nova chamada automática do cliente.

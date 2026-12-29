@@ -24,7 +24,7 @@ final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
         for(var buffer:buffers){
             if(buffer.remaining()>remaining){
                 subscription.cancel();
-                delegate.onError(new IOException("resposta KE acima do limite"));
+                delegate.onError(new IOException("resposta HTTP acima do limite"));
                 return;
             }
             remaining-=buffer.remaining();
