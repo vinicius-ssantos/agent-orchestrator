@@ -9,9 +9,13 @@ import static br.com.vinicius.orchestrator.domain.Contracts.*;
 public final class ExecutionContracts {
     private ExecutionContracts(){}
     public enum Capability {
-        FIXTURE_HASH("fixture.hash"), GITHUB_PR("github.pr"), CLAUDE_ASK("claude.ask");
+        FIXTURE_HASH("fixture.hash",Contracts.Capability.READ),
+        GITHUB_PR("github.pr",Contracts.Capability.EDIT_WORKSPACE),
+        CLAUDE_ASK("claude.ask",Contracts.Capability.READ);
         private final String tool;
-        Capability(String tool){this.tool=tool;}
+        private final Contracts.Capability action;
+        Capability(String tool,Contracts.Capability action){this.tool=tool;this.action=action;}
+        public Contracts.Capability action(){return action;}
         public String tool(){return tool;}
     }
     public enum Status { RESERVED, STARTED, COMPLETED, CANCELLED, UNKNOWN }

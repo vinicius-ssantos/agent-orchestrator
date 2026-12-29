@@ -107,4 +107,35 @@ class ClaudeServiceTest {
         assertTrue(asked.isEmpty());
         assertThrows(IllegalArgumentException.class,()->new ClaudeClient("http://exemplo.com"));
     }
+
+    @Test void resumeRequiresTheOriginalGrantEvenWithinTheSameBudget(){
+        String budget=name("b"),first=name("g"),second=name("g"),original=credential(),other=credential();
+        wave.delegateClaude(budget,3,Duration.ofHours(1),original);
+        wave.delegateClaude(budget,3,Duration.ofHours(1),other);
+        wave.ask(first,budget,Duration.ofMinutes(5),"pergunta um","");
+        drive(first,worker(original));
+        wave.ask(second,budget,Duration.ofMinutes(5),"pergunta dois",first);
+        drive(second,worker(other));
+        assertEquals(1,asked.size());
+        assertEquals(0,goals.tasks(Wave.TENANT,second).getFirst().attempts());
+        drive(second,worker(original));
+        assertEquals(2,asked.size());
+        assertTrue(asked.getLast().contains("s-1"));
+    }
+
+    @Test void foreignOrMissingSessionDoesNotStartANewConversation(){
+        String budget=name("b"),foreign=name("b"),first=name("g"),a=credential(),b=credential();
+        wave.delegateClaude(budget,3,Duration.ofHours(1),a);
+        wave.delegateClaude(foreign,3,Duration.ofHours(1),b);
+        wave.ask(first,budget,Duration.ofMinutes(5),"pergunta um","");
+        drive(first,worker(a));
+        for(var previous:List.of(first,name("missing"))){
+            var goal=name("g");
+            wave.ask(goal,foreign,Duration.ofMinutes(5),"pergunta dois",previous);
+            drive(goal,worker(b));
+            assertEquals(1,asked.size());
+            assertEquals(0,goals.tasks(Wave.TENANT,goal).getFirst().attempts());
+        }
+        assertEquals(new JdbcAdmissionStore.Budget(3,0,0),new JdbcAdmissionStore(ds).budget(Wave.TENANT,foreign));
+    }
 }

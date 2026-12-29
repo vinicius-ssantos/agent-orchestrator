@@ -20,7 +20,7 @@ Sidecar Python (`runner/claude`) no pod do worker, em `127.0.0.1`; o token exist
 | Requisito | Como |
 |---|---|
 | Autenticação e modalidade | recusa subir com chave de API, gateway, Bedrock, Vertex ou Foundry; aborta se `apiKeySource` não for `none` |
-| Sessões | `ask ... <objetivo-anterior>` retoma; a sessão vive no disco do pod e se perde quando ele é recriado |
+| Sessões | `ask ... <objetivo-anterior>` exige o mesmo grant ativo que concluiu o objetivo anterior. A sessão vive no disco do pod e se perde quando ele é recriado |
 | Concorrência | `AO_CLAUDE_CONCURRENCY` (padrão 1); o worker Java processa uma tarefa por vez |
 | Streaming | o executor emite NDJSON (`start`, `text`, `quota`, `result`/`error`); o worker guarda só o resultado |
 | MCP | `AO_CLAUDE_MCP` aponta um JSON `{"servers":{},"allowedTools":[]}`; sem ele, nenhuma ferramenta |
@@ -39,3 +39,9 @@ export <objetivo>
 - Nenhuma chamada com a assinatura real; os testes usam o SDK real contra uma API simulada.
 - Implantação na VPS (falta imagem publicada, egresso para `api.anthropic.com` e o Secret).
 - MCP com servidor real, expiração do token e comportamento real no fim da franquia.
+
+## Isolamento de sessões (AO-11)
+
+O worker consulta a admissão anterior antes de reivindicar uma retomada e novamente antes de enviar a pergunta. Só usa uma sessão com identificador preenchido, resposta bem-sucedida, admissão e objetivo concluídos no mesmo tenant e grant. Compartilhar o orçamento não concede acesso. Se a verificação inicial falhar, o objetivo aguarda até o prazo sem consumir tentativas. Para iniciar uma conversa nova, omita o objetivo anterior.
+
+O catálogo local associa cada ferramenta à ação exigida. A verificação antes da reivindicação confere também fonte, workspace, política e saldo. A reserva e o despacho mantêm suas próprias verificações transacionais. A identidade externa por workload permanece pendente em AO-11.

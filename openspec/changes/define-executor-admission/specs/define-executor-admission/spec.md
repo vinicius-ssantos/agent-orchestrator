@@ -14,6 +14,11 @@ O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por
 - **WHEN** a capacidade for implementada ou avaliada no escopo autorizado
 - **THEN** Negar token ausente/revogado/expirado e ferramenta não admitida; zero despacho não autorizado, sem bypass.
 
+#### Scenario: Retomada de sessão isolada pelo grant
+- **WHEN** o worker recebe uma retomada sem sessão concluída pelo mesmo grant ativo no tenant
+- **THEN** a verificação inicial impede reivindicação, reserva e despacho, inclusive entre grants que compartilham orçamento
+- **AND** o worker revalida o acesso antes do envio e nunca converte a retomada negada em conversa nova
+
 ### Requirement: AO-12 Workspace, sandbox, recursos e egress
 O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por evidencias. Isolar worktrees/processos, rede e credenciais; políticas SDK e tool calling efetivas; controlar hooks, skills, conteúdo não confiável.
 
