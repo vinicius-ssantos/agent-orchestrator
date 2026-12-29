@@ -19,7 +19,7 @@ Obtida com `scripts/sdk_claude_probe.py`: SDK real contra uma API **simulada** l
 | Ferramentas extras | o cliente envia também `DeferredToolPlaceholder` | não presumir a lista exata |
 
 ## Não verificado
-- Qualquer chamada real: **BLOCKED** até existir o token da assinatura.
+- A qualificação offline não valida a assinatura. O ensaio posterior na VPS está registrado em [EXECUTOR-CLAUDE.md](EXECUTOR-CLAUDE.md).
 - Sandbox de sistema operacional (opção `sandbox` existe, não testada).
 - Objetivo nativo (`/goal`) por API: não há opção com esse nome em `ClaudeAgentOptions`; não se presume suporte.
-- Crash do processo do SDK no meio de uma tarefa (fica para o AO-15).
+- Cancelamento confirmado no serviço remoto. O ensaio de crash do AO-15 cobre o processo local com API simulada, conforme [executor](EXECUTOR-CLAUDE.md).
