@@ -66,6 +66,12 @@ class ClaudeServiceTest {
         drive(first,worker(cred));
         assertEquals(GoalState.COMPLETED,goals.status(Wave.TENANT,first).state());
         assertEquals("resposta",claude(first).get("answer"));
+        var snapshot=(UsageLedger.Snapshot)wave.export(first).get("ledger");
+        assertEquals(1,snapshot.spentUnits());
+        assertEquals(7L,snapshot.subscriptionInputTokens());
+        assertNull(snapshot.subscriptionOutputTokens());
+        assertEquals(UsageLedger.Channel.SUBSCRIPTION,snapshot.attempts().getFirst().channel());
+        assertEquals(snapshot,new UsageLedger(ds).read(Wave.TENANT,first));
         wave.ask(second,budget,Duration.ofMinutes(5),"pergunta dois",first);
         drive(second,worker(cred));
         assertFalse(asked.get(0).contains("session_id"));
@@ -84,6 +90,10 @@ class ClaudeServiceTest {
         drive(goal,worker(cred));
         assertEquals(1,asked.size());
         assertEquals("limit",claude(goal).get("outcome"));
+        var retained=new UsageLedger(ds).read(Wave.TENANT,goal);
+        assertEquals(1,retained.reservedUnits());
+        assertNull(retained.attempts().getFirst().observedUnits());
+        assertNull(retained.subscriptionInputTokens());
         // Vencido o lease, a tentativa única vira falha, sem repetir, e a fila anda.
         try(var c=ds.getConnection();var st=c.prepareStatement("update ao_attempt set lease_until=clock_timestamp()-interval '1 second' where goal_id=?")){
             st.setString(1,goal);assertEquals(1,st.executeUpdate());

@@ -54,6 +54,10 @@ class WaveServiceTest {
         drive(goal,coordinator(),worker(cred));
         assertEquals(GoalState.COMPLETED,state(goal));
         assertEquals(3,goals.evidence(Wave.TENANT,goal).size());
+        var ledger=(UsageLedger.Snapshot)wave.export(goal).get("ledger");
+        assertEquals(3,ledger.spentUnits());
+        assertEquals(3,ledger.attempts().stream().map(UsageLedger.Entry::operationId).distinct().count());
+        assertEquals(ledger,new UsageLedger(ds).read(Wave.TENANT,goal));
         assertEquals(new JdbcAdmissionStore.Budget(3,0,3),new JdbcAdmissionStore(ds).budget(Wave.TENANT,budget));
         assertFalse(wave.export(goal).toString().contains(cred));
     }
