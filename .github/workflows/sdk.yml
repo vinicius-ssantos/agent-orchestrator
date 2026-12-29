@@ -24,3 +24,5 @@ jobs:
           docker build -t "ao-executor:$GITHUB_SHA" runner/claude
           if docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN=falso -e ANTHROPIC_API_KEY=falsa "ao-executor:$GITHUB_SHA"; then exit 1; fi
           docker run --rm --entrypoint python "ao-executor:$GITHUB_SHA" -c "import claude_agent_sdk"
+      - name: Verificar sandbox do executor sem acesso externo
+        run: bash scripts/ci_claude_sandbox.sh
