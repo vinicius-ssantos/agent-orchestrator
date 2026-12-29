@@ -5,6 +5,7 @@ LABEL org.opencontainers.image.source="https://github.com/vinicius-ssantos/agent
 RUN apk upgrade --no-cache
 RUN addgroup -S -g 10001 ao && adduser -S -D -H -u 10001 -G ao ao
 COPY target/agent-orchestrator.jar /app/agent-orchestrator.jar
+RUN chmod 755 /app && chmod 644 /app/agent-orchestrator.jar
 USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["java","-XX:MaxRAMPercentage=60","-jar","/app/agent-orchestrator.jar"]

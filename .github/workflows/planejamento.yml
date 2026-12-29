@@ -7,7 +7,8 @@ permissions:
   contents: read
 jobs:
   planejamento:
-    runs-on: ubuntu-latest
+    # O autoscaler seleciona o runner somente para o próprio repositório privado.
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_DOCKER_RUNS_ON || '"ubuntu-latest"') || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
