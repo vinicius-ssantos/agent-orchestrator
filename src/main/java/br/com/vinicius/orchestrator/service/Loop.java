@@ -21,7 +21,7 @@ final class Loop {
     private final FixtureCoordinator coordinator;
     private final JdbcReportStore reports;
     private final JdbcPrStore prs;
-    private final String tool;
+    private final Capability capability;
     private final KeContext ke;
     private final ClaudeClient claude;
     private final JdbcClaudeStore asks;
@@ -49,7 +49,7 @@ final class Loop {
         this.claude=claude;
         this.asks=new JdbcClaudeStore(ds);
         this.prs=new JdbcPrStore(ds);
-        this.tool=(claude!=null?Capability.CLAUDE_ASK:github==null?Capability.FIXTURE_HASH:Capability.GITHUB_PR).tool();
+        this.capability=(claude!=null?Capability.CLAUDE_ASK:github==null?Capability.FIXTURE_HASH:Capability.GITHUB_PR);
         this.goals=new JdbcGoalStore(ds);
         this.admission=new JdbcAdmissionStore(ds);
         this.reports=new JdbcReportStore(ds);
@@ -81,36 +81,39 @@ final class Loop {
     /** Grant ausente, revogado, expirado, sem saldo ou de outro orçamento: mapa vazio, zero claim. */
     private Map<String,Work> work(String goal){
         if(credential==null)return Map.of();
-        var scope=admission.scope(credential).orElse(null);
-        if(scope==null||!scope.tool().equals(tool))return Map.of();
-        if(!admission.funds(Wave.TENANT,goal,credential))return Map.of();
+        var repository=admission.eligibleRepository(Wave.TENANT,goal,credential,capability).orElse(null);
+        if(repository==null)return Map.of();
         var ask=asks.find(Wave.TENANT,goal).orElse(null);
-        if(ask!=null||claude!=null)return claudeWork(goal,scope,ask);
+        if(ask!=null||claude!=null)return claudeWork(goal,repository,ask);
         var pr=prs.find(Wave.TENANT,goal).orElse(null);
-        if(pr!=null&&!(tool.equals(Capability.GITHUB_PR.tool())&&PrRequest.parse(pr.body()).repository().equals(scope.repository())))return Map.of();
-        if(pr==null&&!tool.equals(Capability.FIXTURE_HASH.tool()))return Map.of();
+        if(pr!=null&&!(capability==Capability.GITHUB_PR&&PrRequest.parse(pr.body()).repository().equals(repository)))return Map.of();
+        if(pr==null&&capability!=Capability.FIXTURE_HASH)return Map.of();
         var map=new HashMap<String,Work>();
         for(var t:goals.tasks(Wave.TENANT,goal)){
             if(t.state()==TaskState.READY||t.state()==TaskState.ADMITTED)
                 map.put(t.taskId(),pr==null?new Work(Wave.SOURCE,Wave.WORKSPACE,credential,input(goal,t.taskId()))
-                    :new Work(Wave.repository(scope.repository()),Wave.WORKSPACE,credential,
+                    :new Work(Wave.repository(repository),Wave.WORKSPACE,credential,
                         pr.body().getBytes(java.nio.charset.StandardCharsets.UTF_8),Capability.GITHUB_PR));
         }
         return map;
     }
-    private Map<String,Work> claudeWork(String goal,JdbcAdmissionStore.Scope scope,JdbcClaudeStore.Run ask){
-        if(ask==null||claude==null||!claude.ready())return Map.of();
+    private Map<String,Work> claudeWork(String goal,String repository,JdbcClaudeStore.Run ask){
+        if(ask==null||claude==null)return Map.of();
+        var previous=ClaudeRequest.parse(ask.body()).resume();
+        if(!previous.isEmpty()&&admission.resumableSession(Wave.TENANT,previous,credential).isEmpty())return Map.of();
+        if(!claude.ready())return Map.of();
         var map=new HashMap<String,Work>();
         for(var t:goals.tasks(Wave.TENANT,goal))
             if(t.state()==TaskState.READY||t.state()==TaskState.ADMITTED)
-                map.put(t.taskId(),new Work(Wave.repository(scope.repository()),Wave.WORKSPACE,credential,
+                map.put(t.taskId(),new Work(Wave.repository(repository),Wave.WORKSPACE,credential,
                     ask.body().getBytes(java.nio.charset.StandardCharsets.UTF_8),Capability.CLAUDE_ASK));
         return map;
     }
     /** Só devolve o hash com a resposta guardada. Falha fica registrada e não é repetida sozinha. */
     private String answer(byte[] bytes){
         var request=ClaudeRequest.parse(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));
-        var session=request.resume().isEmpty()?null:asks.find(Wave.TENANT,request.resume()).map(JdbcClaudeStore.Run::sessionId).orElse(null);
+        var session=request.resume().isEmpty()?null:admission.resumableSession(Wave.TENANT,request.resume(),credential)
+            .orElseThrow(JdbcAdmissionStore.Denied::new);
         var a=claude.ask(request.prompt(),session);
         asks.finish(Wave.TENANT,request.goal(),a.sessionId(),a.text(),a.outcome(),a.usage());
         if(!a.outcome().equals("ok"))throw new IllegalStateException("claude: "+a.outcome());

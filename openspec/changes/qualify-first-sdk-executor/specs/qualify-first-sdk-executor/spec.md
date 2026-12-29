@@ -14,6 +14,10 @@ O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por
 - **WHEN** a capacidade for implementada ou avaliada no escopo autorizado
 - **THEN** Testes de streaming, timeout, crash e cancelamento ambíguo; RECONCILING sem novo escritor; sem transferência de credenciais.
 
+#### Scenario: Resposta interrompida ou ambígua do executor Claude
+- **WHEN** o fluxo NDJSON excede o prazo ou o limite de bytes, contém erro ou não encerra com um único resultado válido
+- **THEN** o cliente não entrega resposta ou sessão como sucesso e não repete a solicitação
+
 ### Requirement: AO-16 E2E do primeiro SDK e benchmark inicial contra /goal
 O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por evidencias. Executar tarefa sandbox real com mudança, diff, testes e qualificação; benchmark inicial A /goal nativo versus B AO com mesmo Codex/modelo/base/limites, quando interface suportada.
 

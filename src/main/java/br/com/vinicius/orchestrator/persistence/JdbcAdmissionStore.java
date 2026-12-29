@@ -49,7 +49,7 @@ public final class JdbcAdmissionStore {
     public void provisionGrant(Grant g,String credential){provisionGrant(g,credential,"fixture.hash");}
     /** Um grant vale para uma única ferramenta e um único repositório. */
     public void provisionGrant(Grant g,String credential,String tool){
-        require("fixture.hash".equals(tool)||"github.pr".equals(tool)||"claude.ask".equals(tool));
+        require(Arrays.stream(Capability.values()).anyMatch(cap->cap.tool().equals(tool)));
         String hash=tokenHash(credential);
         tx(ds,c->{exec(c,"insert into ao_grant(tenant,grant_id,token_hash,principal,repository,commit_sha,workspace_ref,policy_ref,budget_id,tool,expires) values(?,?,?,?,?,?,?,?,?,?,?)",
             g.tenant(),g.grantId(),hash,g.principal(),g.source().repository(),g.source().commitSha(),g.workspaceRef(),g.policyRef(),g.budgetId(),tool,g.expires());return null;});
@@ -62,16 +62,37 @@ public final class JdbcAdmissionStore {
         id(tenant);id(budget);
         return tx(ds,c->one(c,"select limit_units,reserved_units,spent_units from ao_budget where tenant=? and budget_id=?",r->new Budget(r.getLong(1),r.getLong(2),r.getLong(3)),tenant,budget));
     }
-    public record Scope(String tool,String repository){}
-    /** O que a credencial pode executar; serve para não reivindicar tarefa que seria negada. */
-    public Optional<Scope> scope(String credential){
-        if(!admissible(credential))return Optional.empty();
-        return tx(ds,c->query(c,"select tool,repository from ao_grant where token_hash=?",r->new Scope(r.getString(1),r.getString(2)),tokenHash(credential)).stream().findFirst());
+    /** Escopo do objetivo em uma única leitura. A autorização transacional continua obrigatória. */
+    public Optional<String> eligibleRepository(String tenant,String goal,String credential,Capability capability){
+        if(credential==null||!credential.matches("[A-Za-z0-9_-]{43,128}"))return Optional.empty();
+        return tx(ds,c->query(c,"""
+            select gr.repository from ao_grant gr
+            join ao_budget b using(tenant,budget_id)
+            join ao_goal g on g.tenant=gr.tenant and g.goal_id=?
+            where gr.tenant=? and gr.token_hash=? and gr.tool=? and not gr.revoked
+            and gr.expires>clock_timestamp() and b.reserved_units<b.limit_units-b.spent_units
+            and g.goal_payload::jsonb->>'budgetRef'=gr.budget_id
+            and g.goal_payload::jsonb->>'policyRef'=gr.policy_ref
+            and jsonb_exists(g.goal_payload::jsonb->'requestedCapabilities',?)
+            and exists(select 1 from ao_task t where t.tenant=g.tenant and t.goal_id=g.goal_id
+                and t.repository=gr.repository and t.commit_sha=gr.commit_sha
+                and t.resource_key=gr.repository||':'||gr.workspace_ref)
+            """,r->r.getString(1),id(goal),id(tenant),tokenHash(credential),capability.tool(),
+            capability.action().name()).stream().findFirst());
     }
-    /** O grant só paga objetivos do próprio orçamento; o de outro não pode gastar tentativa. */
-    public boolean funds(String tenant,String goal,String credential){
-        id(tenant);id(goal);
-        return tx(ds,c->count(c,"select count(*) from ao_grant gr join ao_goal g on g.tenant=gr.tenant and g.goal_payload::jsonb->>'budgetRef'=gr.budget_id where gr.token_hash=? and g.tenant=? and g.goal_id=?",tokenHash(credential),tenant,goal)==1);
+
+    /** Só o grant original pode continuar uma sessão concluída. Não retorna o texto anterior. */
+    public Optional<String> resumableSession(String tenant,String previous,String credential){
+        return tx(ds,c->query(c,"""
+            select q.session_id from ao_claude q
+            join ao_goal g using(tenant,goal_id)
+            join ao_admission a using(tenant,goal_id)
+            join ao_grant gr on gr.tenant=a.tenant and gr.grant_id=a.grant_id and gr.budget_id=a.budget_id
+            where q.tenant=? and q.goal_id=? and q.outcome='ok' and g.state='COMPLETED'
+            and a.state='COMPLETED' and gr.token_hash=? and gr.tool=?
+            and not gr.revoked and gr.expires>clock_timestamp() and q.session_id is not null
+            """,r->r.getString(1),id(tenant),id(previous),tokenHash(credential),Capability.CLAUDE_ASK.tool())
+            .stream().filter(s->!s.isBlank()).findFirst());
     }
     /** Pré-verificação antes do claim; reserve/begin/complete continuam sendo a barreira. */
     public boolean admissible(String credential){
@@ -102,7 +123,7 @@ public final class JdbcAdmissionStore {
             and jsonb_exists(g.goal_payload::jsonb->'requestedCapabilities',?)
             """,a.tenant(),r.goalId(),r.taskId(),a.repository(),a.sha(),a.repository()+":"+a.workspace(),r.inputDigest(),r.attemptId(),
             r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.deadline(),r.deadline(),a.grant(),r.tool(),a.policy(),a.budget(),
-            r.capability()==Capability.GITHUB_PR?"EDIT_WORKSPACE":"READ")==1);
+            r.capability().action().name())==1);
     }
     private String fingerprint(Request r){return Migration.sha256(json.writeValueAsString(r).getBytes(StandardCharsets.UTF_8));}
     private static Optional<Row> row(Connection c,Auth a,UUID operation)throws SQLException{

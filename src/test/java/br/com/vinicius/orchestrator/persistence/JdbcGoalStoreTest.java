@@ -45,9 +45,10 @@ class JdbcGoalStoreTest {
         assertEquals(TaskState.READY,task(restarted,"g","a").state());
         assertEquals(TaskState.PLANNED,task(restarted,"g","b").state());
         assertThrows(IllegalStateException.class,()->admit(restarted,"g","b"));
-        assertThrows(IllegalStateException.class,()->restarted.status("other","g"));
-        s.submitFixture("other",g,p);
-        assertEquals(GoalState.PLANNED,s.status("other","g").state());
+        var otherTenant="other-"+UUID.randomUUID();
+        assertThrows(IllegalStateException.class,()->restarted.status(otherTenant,"g"));
+        s.submitFixture(otherTenant,g,p);
+        assertEquals(GoalState.PLANNED,s.status(otherTenant,"g").state());
         admit(s,"g","a");var l=claim(s,"g",LONG);s.recordFixtureReceipt(l);var v=s.finishFixture(l);
         s.qualifyFixture(tenant,"g","a",v.version());
         assertEquals(TaskState.READY,task(store(),"g","b").state());
