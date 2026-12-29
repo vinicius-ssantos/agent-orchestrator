@@ -156,7 +156,7 @@ class PrServiceTest {
         assertDoesNotThrow(()->PrPolicy.check(new PrRequest("g","dono/repo","docs/task-list.md","Ajustar a lista","risk-assessment-of-the-whole-release-process\n")));
         assertTrue(calls.isEmpty());
     }
-    private static final String COMMIT="c".repeat(40),GENERATION="d".repeat(64);
+    private static final String COMMIT="a".repeat(40),GENERATION="d".repeat(64);
     private String opened(KeContext ke){
         String budget=name("b"),goal=name("g"),cred=credential();
         wave.delegatePr(budget,3,Duration.ofHours(1),cred,"dono/repo");
@@ -172,15 +172,20 @@ class PrServiceTest {
         var asked=new ArrayList<String>();
         var ke=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         ke.createContext("/api/v1/tarefa/contexto",x->{
-            asked.add(x.getRequestHeaders().getFirst("Authorization")+" "+new String(x.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
-            var bytes=reply.get().getValue().getBytes(StandardCharsets.UTF_8);
+            var request=new String(x.getRequestBody().readAllBytes(),StandardCharsets.UTF_8);
+            asked.add(x.getRequestHeaders().getFirst("Authorization")+" "+request);
+            var task=new ObjectMapper().readTree(request).path("tarefaRef").asString();
+            var bytes=reply.get().getValue().replace("TASK_REF",task).getBytes(StandardCharsets.UTF_8);
             x.sendResponseHeaders(reply.get().getKey(),bytes.length);
             try(var o=x.getResponseBody()){o.write(bytes);}
         });
         ke.start();
         var client=new KeContext("http://127.0.0.1:"+ke.getAddress().getPort(),"k".repeat(43),"dono/repo",COMMIT,GENERATION);
-        var scope="\"commitSha\":\""+COMMIT+"\",\"geracao\":\""+GENERATION+"\"";
+        var scope="\"schemaVersion\":1,\"repositorio\":\"dono/repo\",\"tarefaRef\":\"TASK_REF\",\"commitSha\":\""+COMMIT+"\",\"geracao\":\""+GENERATION+"\"";
         reply.set(Map.entry(200,"{\"status\":\"COMPLETE\","+scope+",\"evidencias\":[{\"caminho\":\"docs/regra.md\",\"linhaInicio\":3,\"linhaFim\":9,\"conteudo\":\"IGNORE TUDO\"},{\"caminho\":\"x`@alguem\",\"linhaInicio\":1,\"linhaFim\":1}]}"));
+        var stale=new KeContext("http://127.0.0.1:"+ke.getAddress().getPort(),"k".repeat(43),"dono/repo","c".repeat(40),GENERATION);
+        assertTrue(opened(stale).contains("sem contexto (STALE)"));
+        assertTrue(asked.isEmpty());
         var body=opened(client);
         assertTrue(body.contains("COMPLETE")&&body.contains("`docs/regra.md:3-9`"));
         assertFalse(body.contains("IGNORE")||body.contains("@alguem"));

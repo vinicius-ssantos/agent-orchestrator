@@ -53,4 +53,12 @@ Um worker separado, com `AO_GITHUB_TOKEN` e a credencial desse grant, publica o 
 
 Regras `pr-regras-v1`, no envio e antes de chamar o GitHub: recusa segredo aparente no título ou texto (tokens GitHub, chaves `sk-`, AKIA, Slack, chave privada, JWT) e os arquivos `AGENTS.md`, `CLAUDE.md` e `SECURITY.md`. São regras locais em lugar do AES, que está em rascunho; a detecção por padrão não pega todo segredo.
 
-Knowledge Engine (opcional, desligado): com `AO_KE_URL`, `AO_KE_TOKEN`, `AO_KE_REPOSITORY`, `AO_KE_COMMIT` e `AO_KE_GENERATION` no worker de PR, o corpo do PR recebe até 10 referências `caminho:linhas` do contrato v1, sem conteúdo. Falha do KE não impede o PR. Testado só contra um servidor simulado; o KE ainda não roda na VPS.
+### Knowledge Engine no worker de PR (AO-28, opcional)
+
+Sem `AO_KE_URL`, o worker não consulta o KE. Para habilitar, configure no worker de PR a URL base do serviço com a API de tarefas ativa, `AO_KE_REPOSITORY` em minúsculas (dono/repo), `AO_KE_COMMIT` (40 caracteres hexadecimais) e `AO_KE_GENERATION` (64 hexadecimais). Injete `AO_KE_TOKEN` por Secret com grant de leitura para essa mesma revisão e geração. Use HTTPS ou o serviço interno autorizado. Configuração incompleta com URL impede a inicialização.
+
+Antes de abrir um PR novo, o worker lê o SHA da branch de destino no GitHub, inclusive ao retomar uma branch de trabalho existente. Se o SHA diferir do índice, o corpo indica `STALE` e nenhuma consulta sai para o KE. Reindexe e atualize o grant e a configuração juntos. A comparação vale no instante da consulta. A branch pode avançar depois.
+
+O worker envia título e referência da tarefa, sem o conteúdo do arquivo, a `POST /api/v1/tarefa/contexto` em modo lexical. O limite de resposta é 16 KiB em 3 segundos. O worker confere versão, tarefa, repositório, SHA e geração e inclui até dez referências de caminho e linhas no PR. Ainda cabe ao revisor conferir os trechos no Git. Recusa, indisponibilidade ou resposta inválida deixam o PR sem contexto. A autorização do PR é independente.
+
+Para desligar, remova a configuração do KE e reinicie o worker. Validação local com PostgreSQL e GitHub simulado em `PrServiceTest`, além dos testes de contrato em `KeContextTest`. O piloto com grant real do worker, rede da VPS e medição com e sem KE continua pendente.
