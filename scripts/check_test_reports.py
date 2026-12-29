@@ -1,20 +1,48 @@
-"""A qualificação de CI não admite testes de banco ignorados."""
+"""Verifica os XMLs do Surefire sem depender de assert ou registrar propriedades sensíveis."""
+import hashlib
 from pathlib import Path
 from xml.etree import ElementTree as ET
-files = list(Path("target/surefire-reports").glob("TEST-*.xml"))
-assert files, "sem relatórios de teste"
-suites = [ET.parse(f).getroot() for f in files]
-for s in suites:
-    for k in ("errors", "failures", "skipped"):
-        assert int(s.get(k, "0")) == 0, (s.get("name"), k)
-db = [s for s in suites if s.get("name", "").endswith("JdbcGoalStoreTest")]
-assert len(db) == 1 and int(db[0].get("tests", "0")) >= 12, "fixture de PostgreSQL ausente"
-admission = [s for s in suites if s.get("name", "").endswith("JdbcAdmissionStoreTest")]
-assert len(admission) == 1 and int(admission[0].get("tests", "0")) >= 17, "fixture de admissao PostgreSQL ausente"
-wave = [s for s in suites if s.get("name", "").endswith("WaveServiceTest")]
-assert len(wave) == 1 and int(wave[0].get("tests", "0")) >= 9, "fixture do servico ausente"
-pr = [s for s in suites if s.get("name", "").endswith("PrServiceTest")]
-assert len(pr) == 1 and int(pr[0].get("tests", "0")) >= 7, "fixture de PR ausente"
-claude = [s for s in suites if s.get("name", "").endswith("ClaudeServiceTest")]
-assert len(claude) == 1 and int(claude[0].get("tests", "0")) >= 3, "fixture do executor Claude ausente"
-print("PASS: testes =", sum(int(s.get("tests", "0")) for s in suites), "PostgreSQL =", db[0].get("tests"))
+
+PREFIX = "br.com.vinicius.orchestrator."
+MINIMUM = {
+    "domain.ArchitectureTest": 2, "domain.ContractTest": 5, "domain.DagTest": 2,
+    "domain.TaskLifecycleTest": 3, "persistence.JdbcGoalStoreTest": 12,
+    "persistence.JdbcAdmissionStoreTest": 17, "service.WaveServiceTest": 10,
+    "service.PrServiceTest": 7, "service.ClaudeServiceTest": 5,
+    "service.ClaudeClientTest": 3, "service.KeContextTest": 5,
+}
+
+
+def verify(directory, minimum=MINIMUM):
+    counts, digest = {}, hashlib.sha256()
+    for path in sorted(directory.glob("TEST-*.xml")):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("referência de relatório inválida")
+        data = path.read_bytes()
+        root = ET.fromstring(data)
+        name = root.get("name", "")
+        if root.tag != "testsuite" or not name or name in counts or path.name != f"TEST-{name}.xml":
+            raise ValueError("identidade de suíte inválida ou duplicada")
+        if any(root.get(key) != "0" for key in ("errors", "failures", "skipped")):
+            raise ValueError(f"contadores ausentes ou falha em {name}")
+        cases = root.findall("testcase")
+        if not cases or str(len(cases)) != root.get("tests"):
+            raise ValueError(f"quantidade de testes inconsistente em {name}")
+        for case in cases:
+            if not case.get("name") or case.get("classname") != name:
+                raise ValueError("caso de teste sem identidade")
+            if any(child.tag not in {"system-out", "system-err", "properties"} for child in case):
+                raise ValueError(f"teste sem sucesso limpo em {name}")
+        counts[name] = len(cases)
+        digest.update(path.name.encode() + b"\0" + hashlib.sha256(data).digest())
+    for suite, expected in minimum.items():
+        if counts.get(PREFIX + suite, 0) < expected:
+            raise ValueError(f"suíte ausente ou incompleta: {suite}")
+    if not counts:
+        raise ValueError("sem relatórios")
+    return sum(counts.values()), digest.hexdigest()
+
+
+if __name__ == "__main__":
+    total, fingerprint = verify(Path("target/surefire-reports"))
+    print(f"PASS: testes = {total} suites_sha256={fingerprint}")
