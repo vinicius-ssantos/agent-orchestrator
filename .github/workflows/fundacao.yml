@@ -7,31 +7,19 @@ permissions:
   contents: read
 jobs:
   java:
-    runs-on: ubuntu-latest
+    # O autoscaler seleciona o runner somente para o próprio repositório privado.
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_DOCKER_RUNS_ON || '"ubuntu-latest"') || 'ubuntu-latest' }}
     timeout-minutes: 12
     strategy:
       matrix:
         java: ['21', '25']
-    services:
-      postgres:
-        image: postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
-        env:
-          POSTGRES_DB: ao_m1_fixture
-          POSTGRES_USER: ao_fixture
-          POSTGRES_PASSWORD: ao_ci_fixture_only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ao_fixture -d ao_m1_fixture"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 15
     env:
       AO_TEST_DSN: jdbc:postgresql://127.0.0.1:5432/ao_m1_fixture
       AO_TEST_USER: ao_fixture
       AO_TEST_PASSWORD: ao_ci_fixture_only
     steps:
       - uses: actions/checkout@v4
+      - run: bash scripts/ci_postgres.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -39,3 +27,6 @@ jobs:
           cache: maven
       - run: bash mvnw -B -ntp clean verify
       - run: python3 scripts/check_test_reports.py
+      - name: Remover banco da execução
+        if: always() && env.AO_DB_CONTAINER != ''
+        run: docker rm -f "$AO_DB_CONTAINER"

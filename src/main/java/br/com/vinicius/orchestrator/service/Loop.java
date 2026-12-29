@@ -121,7 +121,7 @@ final class Loop {
         var body=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
         var request=PrRequest.parse(body);
         PrPolicy.check(request); // regra endurecida depois do envio também vale
-        prs.url(Wave.TENANT,request.goal(),github.open(request,Wave.sha256(bytes),()->ke==null?"":ke.note(request)));
+        prs.url(Wave.TENANT,request.goal(),github.open(request,Wave.sha256(bytes),ke));
         return Wave.sha256(bytes);
     }
     private byte[] input(String goal,String task){

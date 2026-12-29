@@ -7,17 +7,20 @@ permissions:
   contents: read
 jobs:
   fixtures:
-    runs-on: ubuntu-latest
+    # O autoscaler seleciona o runner somente para o próprio repositório privado.
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_DOCKER_RUNS_ON || '"ubuntu-latest"') || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m venv /tmp/sdk && /tmp/sdk/bin/pip install -q claude-agent-sdk==0.2.205
-      - run: /tmp/sdk/bin/python -I scripts/sdk_claude_probe.py
+      - run: python3 -m venv "$RUNNER_TEMP/sdk" && "$RUNNER_TEMP/sdk/bin/pip" install -q claude-agent-sdk==0.2.205
+      - run: |
+          "$RUNNER_TEMP/sdk/bin/python" -I scripts/sdk_claude_probe.py
       - name: Executor contra API simulada
         working-directory: runner/claude
-        run: /tmp/sdk/bin/python -B -m unittest -v test_runner
+        run: |
+          "$RUNNER_TEMP/sdk/bin/python" -B -m unittest -v test_runner
       - name: Imagem do executor recusa chave de API
         run: |
-          docker build -t executor runner/claude
-          if docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN=falso -e ANTHROPIC_API_KEY=falsa executor; then exit 1; fi
-          docker run --rm --entrypoint python executor -c "import claude_agent_sdk"
+          docker build -t "ao-executor:$GITHUB_SHA" runner/claude
+          if docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN=falso -e ANTHROPIC_API_KEY=falsa "ao-executor:$GITHUB_SHA"; then exit 1; fi
+          docker run --rm --entrypoint python "ao-executor:$GITHUB_SHA" -c "import claude_agent_sdk"
