@@ -70,6 +70,45 @@ class RunnerTest(unittest.TestCase):
         runner.run("diga algo", session, events.append)
         return events
 
+    def test_mcp_only_accepts_exact_tools_of_declared_servers(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = os.path.join(home, "mcp.json")
+            env = {"AO_CLAUDE_HOME": home, "CLAUDE_CODE_OAUTH_TOKEN": "fake", "AO_CLAUDE_MCP": path}
+            def configure(tools):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"servers": {"ke": {"type": "http", "url": "https://example.invalid"}},
+                               "allowedTools": tools}, f)
+                return R.Runner(R.config(env)).options(None)
+            allowed = ["mcp__ke__get_task_context"]
+            opts = configure(allowed)
+            self.assertEqual(allowed, opts.allowed_tools)
+            self.assertEqual([], opts.tools)
+            self.assertEqual("dontAsk", opts.permission_mode)
+            self.assertTrue(opts.strict_mcp_config)
+            for tools in ([], allowed * 2, ["Write"], ["Bash(*)"], ["mcp__ke__*"],
+                          ["mcp__other__read"], ["mcp__ke"], ["mcp__ke__read,Write"], "mcp__ke__read"):
+                with self.subTest(tools=tools), self.assertRaises(SystemExit):
+                    configure(tools)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('{"servers":{},"allowedTools":["Write"],"allowedTools":[]}')
+            with self.assertRaises(SystemExit):
+                R.config(env)
+
+    def test_request_cannot_override_policy_or_select_a_session_path(self):
+        runner = self.runner()
+        server = R.serve(runner, 0)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = start(server)
+        for path, data in (("/other", b'{"prompt":"x"}'), ("/run", b'{"prompt":"x","tools":["Write"]}'),
+                           ("/run", b'{"prompt":"x","session_id":"../session"}'),
+                           ("/run", b'{"prompt":"x","prompt":"y"}'), ("/run", b'{"prompt":" "}')):
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(urllib.request.Request(url + path, data=data), timeout=3)
+            self.assertEqual(400, err.exception.code)
+        self.assertEqual([], SEEN)
+        self.assertEqual({}, runner.counters)
+
     def test_refuses_other_billing_modes(self):
         for name in R.FORBIDDEN:
             with self.assertRaises(SystemExit):

@@ -28,6 +28,14 @@ Sidecar Python (`runner/claude`) no pod do worker, em `127.0.0.1`; o token exist
 | Falha ou interrupção | uma tentativa; a tarefa falha, a unidade fica retida, nada é repetido sozinho; prazo de 100 s |
 | Observabilidade | `/metrics` por desfecho, uma linha de log sem pergunta nem resposta; `export` mostra desfecho, sessão e uso |
 
+## Política MCP (AO-12)
+
+O operador controla o arquivo local indicado por `AO_CLAUDE_MCP`. O arquivo contém apenas `servers` e `allowedTools`. Cada servidor precisa de pelo menos uma ferramenta explicitamente permitida, por exemplo `mcp__ke__get_task_context` para o servidor `ke`. Ambos os nomes começam por letra ou dígito e admitem até 128 caracteres ASCII, incluindo hífen e sublinhado simples. A configuração vazia `{"servers":{},"allowedTools":[]}` desliga o MCP.
+
+Duplicatas, curingas e ferramentas locais como `Write` impedem a inicialização. Para desligar a integração, retire a variável e reinicie o executor ocioso. O transporte e o destino de cada servidor continuam sob controle do operador e da política de rede. A lista de ferramentas não isola o processo do servidor.
+
+O POST em `/run` aceita apenas `prompt` e, opcionalmente, `session_id` de até 64 letras, dígitos, hífens ou sublinhados ASCII. O pedido não define servidores, permissões nem diretórios.
+
 ## Uso
 ```
 delegate-claude <budget> <unidades> <horas>        (credencial em AO_GRANT_CREDENTIAL)
