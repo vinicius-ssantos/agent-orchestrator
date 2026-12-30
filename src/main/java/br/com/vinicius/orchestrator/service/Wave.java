@@ -19,11 +19,13 @@ public final class Wave {
     static final String REPORT_TASK="report.expiry";
     static final Source SOURCE=new Source("internal/wave1","0".repeat(40));
     private final JdbcGoalStore goals;
+    private final UsageLedger ledger;
     private final JdbcAdmissionStore admission;
     private final JdbcReportStore reports;
     private final JdbcPrStore prs;
     private final JdbcClaudeStore asks;
     public Wave(DataSource ds){
+        this.ledger=new UsageLedger(ds);
         this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);this.reports=new JdbcReportStore(ds);this.prs=new JdbcPrStore(ds);this.asks=new JdbcClaudeStore(ds);
     }
     static final String PR_TASK="github.pr", CLAUDE_TASK="claude.ask";
@@ -135,6 +137,7 @@ public final class Wave {
         var evidence=goals.evidence(TENANT,goal);
         var out=new LinkedHashMap<String,Object>(Map.of("goal",goal,"state",goals.admissionFixtureStatus(TENANT,goal).state(),
             "journal",journal,"evidence",evidence));
+        out.put("ledger",ledger.read(TENANT,goal));
         prs.find(TENANT,goal).map(JdbcPrStore.Pr::url).ifPresent(url->out.put("pullRequest",url));
         asks.find(TENANT,goal).ifPresent(run->{
             var claude=new LinkedHashMap<String,Object>();

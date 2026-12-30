@@ -26,6 +26,11 @@ O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por
 - **WHEN** a capacidade for implementada ou avaliada no escopo autorizado
 - **THEN** Testes reais de tentativa de escrita fora do workspace, prompt injection, egress, recursos e cleanup próprio; nenhuma alteração compartilhada.
 
+#### Scenario: Política de ferramentas do executor Claude
+- **WHEN** a configuração declara ferramenta local, curinga, servidor sem ferramenta, referência desconhecida ou duplicidade
+- **THEN** o executor recusa a inicialização sem abrir sessão
+- **AND** uma requisição não pode alterar a política de ferramentas ou fornecer um caminho de sessão
+
 ### Requirement: AO-13 Reserva mínima, cancelamento e deadline global
 O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por evidencias. Admissão financeira antes de qualquer execução externa; reserva atômica, deadline, limite de turnos e retries; unknown não é zero.
 

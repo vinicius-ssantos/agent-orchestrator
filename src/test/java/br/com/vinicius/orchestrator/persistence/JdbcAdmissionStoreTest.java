@@ -34,6 +34,9 @@ class JdbcAdmissionStoreTest {
     }
     @BeforeEach void init(){store=new JdbcAdmissionStore(ds);executor=new LocalHashExecutor(store);store.createBudget(tenant,budget,1);}
     private Fixture fixture(String goalId,String workspace,Instant grantExpiry){
+        return fixture(goalId,workspace,grantExpiry,ExecutionContracts.Capability.FIXTURE_HASH);
+    }
+    private Fixture fixture(String goalId,String workspace,Instant grantExpiry,ExecutionContracts.Capability capability){
         var goals=new JdbcGoalStore(ds);
         var g=new Goal(1,goalId,null,"fixture",List.of(SOURCE),Set.of(Contracts.Capability.READ),List.of("digest"),"policy",budget,Instant.now().plusSeconds(180));
         goals.submitAdmissionFixture(tenant,g,new Plan(1,goalId,1,List.of(new Task(1,"task",SOURCE,workspace,Set.of(),1,1))),Map.of("task",Migration.sha256(INPUT)));
@@ -41,8 +44,8 @@ class JdbcAdmissionStoreTest {
         var l=goals.claimFixture(tenant,goalId,"worker",Duration.ofSeconds(30)).orElseThrow();
         byte[] token=new byte[32];new SecureRandom().nextBytes(token);String credential=Base64.getUrlEncoder().withoutPadding().encodeToString(token);
         UUID grant=UUID.randomUUID();
-        store.provisionGrant(new JdbcAdmissionStore.Grant(tenant,grant,"principal",SOURCE,workspace,"policy",budget,grantExpiry),credential);
-        var r=new Request(1,UUID.randomUUID(),goalId,"task",l.attemptId(),l.worker(),l.fence(),l.version(),SOURCE,workspace,ExecutionContracts.Capability.FIXTURE_HASH,"fixture.hash",l.expires().minusSeconds(2),1,1,4096,Migration.sha256(INPUT));
+        store.provisionGrant(new JdbcAdmissionStore.Grant(tenant,grant,"principal",SOURCE,workspace,"policy",budget,grantExpiry),credential,capability.tool());
+        var r=new Request(1,UUID.randomUUID(),goalId,"task",l.attemptId(),l.worker(),l.fence(),l.version(),SOURCE,workspace,capability,capability.tool(),l.expires().minusSeconds(2),1,1,4096,Migration.sha256(INPUT));
         return new Fixture(credential,grant,r);
     }
     private Fixture fixture(String id,String workspace){return fixture(id,workspace,Instant.now().plusSeconds(90));}
@@ -55,11 +58,19 @@ class JdbcAdmissionStoreTest {
         var reserved=executor.reserve(f.credential(),f.request());
         assertEquals(Status.RESERVED,reserved.status());assertEquals(UsageStatus.UNKNOWN,reserved.usageStatus());assertNull(reserved.observedUnits());
         assertEquals(reserved,executor.reserve(f.credential(),f.request()));
+        var ledger=new UsageLedger(ds);
+        assertEquals(1,ledger.read(tenant,"goal").reservedUnits());
+        assertTrue(ledger.read("another","goal").attempts().isEmpty());
         assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
         assertThrows(JdbcAdmissionStore.Denied.class,()->executor.start(f.credential(),f.request(),new byte[]{1}));
         var result=executor.start(f.credential(),f.request(),INPUT);
         assertEquals(Status.COMPLETED,result.status());assertEquals(UsageStatus.KNOWN,result.usageStatus());assertEquals(1L,result.observedUnits());
         assertEquals(Migration.sha256(INPUT),result.resultDigest());
+        var settled=new UsageLedger(ds).read(tenant,f.request().goalId());
+        assertEquals(1,settled.spentUnits());
+        assertEquals(0,settled.reservedUnits());
+        assertNull(settled.subscriptionInputTokens());
+        assertEquals(f.request().operationId(),settled.attempts().getFirst().operationId());
         assertEquals(new JdbcAdmissionStore.Budget(1,0,1),store.budget(tenant,budget));
         assertEquals(result,new LocalHashExecutor(new JdbcAdmissionStore(ds)).inspect(f.credential(),f.request().operationId()));
         assertEquals(List.of("RESERVED","START_ACK","FINISH"),executor.events(f.credential(),f.request().operationId(),0).stream().map(ExecutionContracts.Event::type).toList());
@@ -148,6 +159,36 @@ class JdbcAdmissionStoreTest {
         assertThrows(JdbcAdmissionStore.Denied.class,()->executor.start(f.credential(),f.request(),INPUT));
         assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
         assertEquals(1L,Sql.<Long>tx(ds,c->Sql.count(c,"select count(*) from ao_resource where tenant=? and goal_id=?",tenant,"g")));
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"crash","timeout","failed","unavailable","ok"})
+    void ambiguousClaudeCancellationBlocksAnotherWriterAcrossRestart(String outcome){
+        var f=fixture("g","r",Instant.now().plusSeconds(90),ExecutionContracts.Capability.CLAUDE_ASK);
+        var r=f.request();
+        var sessions=new JdbcClaudeStore(ds);
+        sessions.save(tenant,"g","{}");
+        executor.reserve(f.credential(),r);
+        store.begin(f.credential(),r);
+        if(!outcome.equals("crash"))sessions.finish(tenant,"g",null,null,outcome,null);
+        var g=new JdbcGoalStore(ds);
+        var cancelling=g.requestCancel(tenant,"g",g.status(tenant,"g").version());
+        assertEquals(Status.UNKNOWN,executor.cancel(f.credential(),r.operationId()).status());
+        for(int i=0;i<3;i++){
+            var restarted=new JdbcGoalStore(ds);
+            var t=restarted.tasks(tenant,"g").getFirst();
+            assertEquals(TaskState.RECONCILING,restarted.reconcileAdmissionFixture(tenant,"g","task",t.version()).state());
+        }
+        assertThrows(IllegalStateException.class,()->g.confirmCancel(tenant,"g",cancelling.version()));
+        assertThrows(JdbcAdmissionStore.Denied.class,()->executor.start(f.credential(),r,INPUT));
+        assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
+        var next=new Goal(1,"next",null,"fixture",List.of(SOURCE),Set.of(Contracts.Capability.READ),
+            List.of("digest"),"policy",budget,Instant.now().plusSeconds(180));
+        g.submitAdmissionFixture(tenant,next,new Plan(1,"next",1,List.of(new Task(1,"task",SOURCE,"r",Set.of(),1,1))),
+            Map.of("task",Migration.sha256(INPUT)));
+        g.activate(tenant,"next",0);
+        g.admitFixture(tenant,"next","task",g.tasks(tenant,"next").getFirst().version());
+        assertTrue(g.claimFixture(tenant,"next","other",Duration.ofSeconds(30)).isEmpty());
+        assertEquals(0,g.tasks(tenant,"next").getFirst().attempts());
     }
     @Test void tamperedCompletedResultCannotQualify(){
         var f=fixture("g","r");executor.reserve(f.credential(),f.request());executor.start(f.credential(),f.request(),INPUT);
