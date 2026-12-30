@@ -199,10 +199,16 @@ public final class JdbcAdmissionStore {
         }
         if(r.state()==Status.UNKNOWN){
             // github.pr procura o PR pelo nome antes de criar, então repetir é seguro.
-            // claude.ask tem uma única tentativa: liberar só a encerra como falha e solta o recurso.
-            // A unidade da tentativa incerta continua reservada: não se presume que nada aconteceu.
-            boolean repeatable=count(c,"select count(*) from ao_grant where tenant=? and grant_id=? and tool in ('github.pr','claude.ask')",tenant,r.grant())==1;
-            return new Recovery(repeatable?"ABSENT":"UNKNOWN",null,0);
+            // Claude: só uma recusa terminal explícita encerra a tentativa única.
+            // Timeout, desconexão e cancelamento local não provam parada do executor.
+            // O consumo incerto continua reservado mesmo após recusa.
+            boolean canRelease=count(c,"""
+                select count(*) from ao_grant gr where gr.tenant=? and gr.grant_id=?
+                and (gr.tool='github.pr' or (gr.tool='claude.ask' and exists(
+                    select 1 from ao_claude q where q.tenant=gr.tenant and q.goal_id=?
+                    and q.outcome in ('auth','billing','limit'))))
+                """,tenant,r.grant(),goal)==1;
+            return new Recovery(canRelease?"ABSENT":"UNKNOWN",null,0);
         }
         if(r.state()==Status.RESERVED){
             // O goal/task já está RECONCILING: nenhum begin pode passar pelo lock do goal.
