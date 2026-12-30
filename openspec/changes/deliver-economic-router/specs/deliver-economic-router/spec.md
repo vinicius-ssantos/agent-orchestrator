@@ -7,6 +7,10 @@ O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por
 - **WHEN** a capacidade for implementada ou avaliada no escopo autorizado
 - **THEN** DB real com reserva concorrente, desconhecido conservador, sem dupla cobrança, sem tratar assinatura como API nem uso ausente como zero.
 
+#### Scenario: Leitura idempotente do consumo
+- **WHEN** o operador consultar novamente uma tentativa com uso parcial do SDK
+- **THEN** o ledger SHALL preservar o débito único, manter ausências como desconhecidas e distinguir a assinatura de cobrança por API.
+
 ### Requirement: AO-21 Router econômico e escalonamento limitado
 O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por evidencias. Regras determinísticas e histórico de custo por sucesso antes de DecisionModel; capacidade, qualidade, disponibilidade, grants e orçamento; replan seletivo.
 
