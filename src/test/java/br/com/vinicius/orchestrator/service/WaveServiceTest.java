@@ -2,6 +2,7 @@ package br.com.vinicius.orchestrator.service;
 
 import br.com.vinicius.orchestrator.domain.Contracts.GoalState;
 import br.com.vinicius.orchestrator.domain.Contracts.TaskState;
+import br.com.vinicius.orchestrator.domain.DeterministicPlanner.*;
 import br.com.vinicius.orchestrator.persistence.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -66,6 +67,93 @@ class WaveServiceTest {
         wave.delegate(budget,1,Duration.ofHours(1),credential());
         wave.submit(goal,budget,Duration.ofMinutes(5),List.of("a"));
         assertNoDispatch(goal,coordinator());
+    }
+    private Change observed(String goal,Cause cause,String task){
+        var status=(JdbcPlanStore.Status)wave.status(goal).get("plan");
+        return new Change(UUID.randomUUID(),status.revision(),status.journalSeq(),cause,task);
+    }
+    @Test void templateAndRecheckUseTheSameGrantedWorkerAndBudget(){
+        String budget=name("b"),goal=name("g"),cred=credential();
+        wave.delegate(budget,5,Duration.ofHours(1),cred);
+        wave.plan(goal,budget,Duration.ofMinutes(5),Template.OPENSPEC,null);
+        var loop=worker(cred);
+        coordinator().once();
+        assertTrue(loop.once());
+        assertEquals("openspec.proposal",goals.evidence(Wave.TENANT,goal).getFirst().taskId());
+        var event=observed(goal,Cause.EVIDENCE_REJECTED,"openspec.proposal");
+        var revised=wave.replan(goal,event);
+        assertEquals(2,revised.plan().revision());
+        assertEquals(revised,new Wave(ds).replan(goal,event));
+        assertEquals(new JdbcAdmissionStore.Budget(5,0,1),new JdbcAdmissionStore(ds).budget(Wave.TENANT,budget));
+        assertTrue(loop.once());
+        assertTrue(goals.evidence(Wave.TENANT,goal).stream().anyMatch(e->e.taskId().equals("recheck.r2.1")));
+        drive(goal,coordinator(),loop);
+        assertEquals(GoalState.COMPLETED,state(goal));
+        var out=wave.export(goal);
+        assertEquals(2,((List<?>)out.get("plans")).size());
+        var ledger=(UsageLedger.Snapshot)out.get("ledger");
+        assertEquals(5,ledger.spentUnits());
+        assertEquals(List.of(1L,2L,2L,2L,2L),ledger.attempts().stream().map(UsageLedger.Entry::planRevision).toList());
+        assertEquals(5,goals.evidence(Wave.TENANT,goal).size());
+        assertFalse(out.toString().contains(cred));
+    }
+    @Test void insufficientRemainingUnitsRejectRevisionWithoutChangingTheQueue(){
+        String budget=name("b"),goal=name("g"),cred=credential();
+        wave.delegate(budget,1,Duration.ofHours(1),cred);
+        wave.plan(goal,budget,Duration.ofMinutes(5),Template.SIMPLE,null);
+        coordinator().once();
+        var before=wave.status(goal);
+        var event=observed(goal,Cause.CONTRACT_CHANGED,"verify");
+        assertThrows(IllegalStateException.class,()->wave.replan(goal,event));
+        assertEquals(before,wave.status(goal));
+        assertEquals(1,((List<?>)wave.export(goal).get("plans")).size());
+        drive(goal,worker(cred));
+        assertEquals(GoalState.COMPLETED,state(goal));
+    }
+    @Test void statusNeverCombinesTheNewRevisionWithAnOldQueue() throws Exception {
+        String budget=name("b"),goal=name("g");
+        wave.delegate(budget,4,Duration.ofHours(1),credential());
+        wave.plan(goal,budget,Duration.ofMinutes(5),Template.SIMPLE,null);
+        coordinator().once();
+        var plans=new JdbcPlanStore(ds);
+        try(var pool=Executors.newFixedThreadPool(2)){
+            for(int i=0;i<3;i++){
+                var change=observed(goal,Cause.CONTRACT_CHANGED,"verify");
+                var start=new CyclicBarrier(2);
+                var reader=pool.submit(()->{start.await(5,TimeUnit.SECONDS);return plans.observeAdmission(Wave.TENANT,goal);});
+                var writer=pool.submit(()->{start.await(5,TimeUnit.SECONDS);return wave.replan(goal,change);});
+                var observation=reader.get(10,TimeUnit.SECONDS);
+                var result=writer.get(10,TimeUnit.SECONDS);
+                assertEquals(observation.plan().revision(),observation.tasks().size());
+                assertEquals(observation.plan().journalSeq()>=result.journalSeq(),
+                        observation.plan().revision()==result.plan().revision());
+            }
+        }
+        assertEquals(4,plans.observeAdmission(Wave.TENANT,goal).tasks().size());
+    }
+    @Test void revocationAfterReplanDoesNotAuthorizeANewTask(){
+        String budget=name("b"),goal=name("g"),cred=credential();
+        var grant=wave.delegate(budget,2,Duration.ofHours(1),cred);
+        wave.plan(goal,budget,Duration.ofMinutes(5),Template.SIMPLE,null);
+        coordinator().once();
+        wave.replan(goal,observed(goal,Cause.CONTRACT_CHANGED,"verify"));
+        wave.revoke(grant);
+        assertNoDispatch(goal,worker(cred));
+        assertEquals(new JdbcAdmissionStore.Budget(2,0,0),new JdbcAdmissionStore(ds).budget(Wave.TENANT,budget));
+    }
+    @Test void plannerCannotAddCallsToAnExternalExecutorOrChangeAReport(){
+        String budget=name("b"),ask=name("ask"),report=name("report"),pr=name("pr");
+        wave.delegate(budget,10,Duration.ofHours(1),credential());
+        wave.ask(ask,budget,Duration.ofMinutes(5),"pergunta","");
+        wave.report(report,budget,Duration.ofMinutes(5),LocalDate.of(2026,12,24),List.of("foo;2027-01-01"));
+        wave.pr(pr,budget,Duration.ofMinutes(5),"owner/repo","docs/example.md","Título da alteração","conteúdo");
+        coordinator().once();
+        for(var id:List.of(ask,report,pr)){
+            var before=wave.status(id);
+            var event=observed(id,Cause.CONTRACT_CHANGED,goals.tasks(Wave.TENANT,id).getFirst().taskId());
+            assertThrows(IllegalStateException.class,()->wave.replan(id,event));
+            assertEquals(before,wave.status(id));
+        }
     }
     @Test void missingOrRevokedGrantMeansZeroDispatch(){
         String budget=name("b"),goal=name("g"),cred=credential();

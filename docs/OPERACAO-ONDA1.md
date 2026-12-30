@@ -25,6 +25,21 @@ java -jar agent-orchestrator.jar revoke <grant>
 
 Faça backup antes de `migrate`. O `delegate` imprime o identificador do grant, usado no `revoke`.
 
+## Planejamento local da AO-22
+
+Com a migração V7 aplicada, use `plan` para criar um objetivo de leitura a partir de SIMPLE, OPENSPEC, ADR ou OPENSPEC_ADR. Um último argumento opcional identifica o objetivo pai. Para exercitar o replanejamento, mantenha somente o coordenador ativo até registrar a revisão. O exemplo usa um orçamento de laboratório já delegado com pelo menos sete unidades disponíveis.
+
+```sh
+java -jar agent-orchestrator.jar plan estudo budget-lab 10 OPENSPEC_ADR
+java -jar agent-orchestrator.jar status estudo
+java -jar agent-orchestrator.jar replan estudo "$REVISAO" "$SEQUENCIA" "$EVENTO" CONTRACT_CHANGED openspec.spec
+java -jar agent-orchestrator.jar export estudo
+```
+
+Espere o estado ACTIVE. Use `plan.revision` e `plan.journalSeq` da mesma leitura de status e um UUID novo por evento. Em caso de resposta perdida, repita os mesmos argumentos. Se outro evento avançou a fila, releia o estado e reavalie a necessidade. `NO_PROGRESS` exige a tarefa em `plan.stalled`. `EVIDENCE_REJECTED` exige resultado anterior concluído. O histórico fica em `plans` e a revisão de cada tentativa em `ledger.attempts[].planRevision`. O worker continua exigindo o grant original.
+
+O [ADR 0011](adr/0011-planejamento-versionado.md) descreve o escopo, os limites, a migração e a reversão.
+
 ## Limites conhecidos
 
 - A delegação é um grant local criado pelo operador. **Não** há identidade externa qualificada: AO-11 permanece aberta.

@@ -15,6 +15,10 @@ import java.util.*;
  */
 public final class FixtureCoordinator {
     public enum Outcome { PROGRESSED, WAITING, TERMINAL, DENIED, UNKNOWN }
+    /** Corpo determinístico de fixture.hash na onda 1, inclusive para verificações de novas revisões. */
+    public static byte[] input(String goal,String task){
+        return ("wave1\n"+goal+"\n"+task).getBytes(StandardCharsets.UTF_8);
+    }
     public record Tick(Outcome outcome,String taskId) {}
     public static final class Work {
         private final Source source;

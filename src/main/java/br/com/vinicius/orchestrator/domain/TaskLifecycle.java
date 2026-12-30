@@ -6,11 +6,12 @@ import java.util.Objects;
 public final class TaskLifecycle {
     private TaskLifecycle() {}
     public enum Event { DEPENDENCIES_SATISFIED, ADMIT, CLAIM, RESULT, UNCERTAIN, RECONCILED_RESULT,
-        RECONCILED_ABSENT, QUALIFY, INTEGRATED, BLOCK, UNBLOCK, REQUEST_CANCEL, CONFIRM_CANCEL, FAIL, RETRY }
-    public enum Proof { NONE, DEPENDENCIES, ADMISSION, LEASE, RESULT_REFERENCE, ABSENCE, QUALIFIED_EVIDENCE, SETTLEMENT }
+        RECONCILED_ABSENT, QUALIFY, INTEGRATED, BLOCK, UNBLOCK, REQUEST_CANCEL, CONFIRM_CANCEL, FAIL, RETRY, REPLAN }
+    public enum Proof { NONE, DEPENDENCIES, ADMISSION, LEASE, RESULT_REFERENCE, ABSENCE, QUALIFIED_EVIDENCE, SETTLEMENT, PLAN_REVISION }
     public static TaskState next(TaskState s, Event e, Proof p) {
         Objects.requireNonNull(s); Objects.requireNonNull(e); Objects.requireNonNull(p);
         return switch(e) {
+            case REPLAN -> require((s==TaskState.READY || s==TaskState.PLANNED) && p==Proof.PLAN_REVISION,TaskState.PLANNED);
             case DEPENDENCIES_SATISFIED -> require(s==TaskState.PLANNED && p==Proof.DEPENDENCIES,TaskState.READY);
             case ADMIT -> require(s==TaskState.READY && p==Proof.ADMISSION,TaskState.ADMITTED);
             case CLAIM -> require(s==TaskState.ADMITTED && p==Proof.LEASE,TaskState.RUNNING);

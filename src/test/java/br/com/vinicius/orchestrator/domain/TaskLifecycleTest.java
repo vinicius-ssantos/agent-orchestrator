@@ -8,6 +8,14 @@ import static br.com.vinicius.orchestrator.domain.TaskLifecycle.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TaskLifecycleTest {
+    @Test void onlyPendingTasksAcceptAChangedPrerequisite() {
+        for(var state:TaskState.values()){
+            assertThrows(IllegalStateException.class,()->next(state,Event.REPLAN,Proof.NONE));
+            if(state==TaskState.PLANNED||state==TaskState.READY)
+                assertEquals(TaskState.PLANNED,next(state,Event.REPLAN,Proof.PLAN_REVISION));
+            else assertThrows(IllegalStateException.class,()->next(state,Event.REPLAN,Proof.PLAN_REVISION));
+        }
+    }
     @Test void taskRequiresProofAtEveryBoundary() {
         var s=next(TaskState.PLANNED,Event.DEPENDENCIES_SATISFIED,Proof.DEPENDENCIES);
         assertThrows(IllegalStateException.class,()->next(s,Event.CLAIM,Proof.LEASE));
