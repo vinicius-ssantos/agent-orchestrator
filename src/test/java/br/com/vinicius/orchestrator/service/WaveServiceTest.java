@@ -6,7 +6,8 @@ import br.com.vinicius.orchestrator.domain.DeterministicPlanner.*;
 import br.com.vinicius.orchestrator.persistence.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.postgresql.ds.PGSimpleDataSource;
+import br.com.vinicius.orchestrator.PostgresFixture;
+import com.zaxxer.hikari.HikariDataSource;
 import java.security.SecureRandom;
 import java.time.*;
 import java.util.*;
@@ -15,13 +16,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfEnvironmentVariable(named="AO_TEST_DSN",matches=".+")
 class WaveServiceTest {
-    private static PGSimpleDataSource ds;
+    private static HikariDataSource ds;
+    @AfterAll static void closeFixture(){ if(ds!=null) ds.close(); }
     private Wave wave;
     private JdbcGoalStore goals;
     @BeforeAll static void database(){
-        String url=System.getenv("AO_TEST_DSN");
-        if(!url.matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/ao_m1_fixture"))throw new IllegalStateException("apenas fixture");
-        ds=new PGSimpleDataSource();ds.setURL(url);ds.setUser(System.getenv("AO_TEST_USER"));ds.setPassword(System.getenv("AO_TEST_PASSWORD"));
+        ds=PostgresFixture.open();
         Migration.apply(ds);
     }
     @BeforeEach void init(){

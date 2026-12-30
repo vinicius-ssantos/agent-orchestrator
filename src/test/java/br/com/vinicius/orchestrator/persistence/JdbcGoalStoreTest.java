@@ -3,7 +3,8 @@ package br.com.vinicius.orchestrator.persistence;
 import br.com.vinicius.orchestrator.domain.Contracts.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.postgresql.ds.PGSimpleDataSource;
+import br.com.vinicius.orchestrator.PostgresFixture;
+import com.zaxxer.hikari.HikariDataSource;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -11,14 +12,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfEnvironmentVariable(named="AO_TEST_DSN",matches=".+")
 class JdbcGoalStoreTest {
-    private static PGSimpleDataSource ds;
+    private static HikariDataSource ds;
+    @AfterAll static void closeFixture(){ if(ds!=null) ds.close(); }
     private static final Source SOURCE=new Source("fixture/repo","a".repeat(40));
     private static final Duration LONG=Duration.ofSeconds(10);
     private final String tenant="tenant-"+UUID.randomUUID();
     @BeforeAll static void setup(){
-        String url=System.getenv("AO_TEST_DSN");
-        if(!url.matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/ao_m1_fixture"))throw new IllegalStateException("apenas fixture descartavel");
-        ds=new PGSimpleDataSource();ds.setURL(url);ds.setUser(System.getenv("AO_TEST_USER"));ds.setPassword(System.getenv("AO_TEST_PASSWORD"));ds.setConnectTimeout(5);ds.setSocketTimeout(20);
+        ds=PostgresFixture.open();
         Migration.apply(ds);Migration.apply(ds);
     }
     static Task t(String id,String resource,int attempts,String... deps){return new Task(1,id,SOURCE,resource,Set.of(deps),50,attempts);}

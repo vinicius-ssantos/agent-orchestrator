@@ -4,7 +4,8 @@ import br.com.vinicius.orchestrator.domain.Contracts.*;
 import br.com.vinicius.orchestrator.domain.DeterministicPlanner.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.postgresql.ds.PGSimpleDataSource;
+import br.com.vinicius.orchestrator.PostgresFixture;
+import com.zaxxer.hikari.HikariDataSource;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -19,7 +20,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class JdbcPlanStoreTest {
     private static final Source SOURCE = new Source("example/api","a".repeat(40));
     private static final Source WEB = new Source("example/web","b".repeat(40));
-    private static PGSimpleDataSource ds;
+    private static HikariDataSource ds;
+    @AfterAll static void closeFixture(){ if(ds!=null) ds.close(); }
     private final String tenant = "plans-" + UUID.randomUUID();
     private final JdbcGoalStore goals = new JdbcGoalStore(ds);
     private final JdbcPlanStore plans = new JdbcPlanStore(ds);
@@ -30,13 +32,7 @@ class JdbcPlanStoreTest {
             new Task(1,"web",WEB,"w",Set.of("api"),50,3)));
 
     @BeforeAll static void database() {
-        String url=System.getenv("AO_TEST_DSN");
-        if(!url.matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/ao_m1_fixture"))
-            throw new IllegalStateException("apenas fixture");
-        ds=new PGSimpleDataSource();
-        ds.setURL(url);
-        ds.setUser(System.getenv("AO_TEST_USER"));
-        ds.setPassword(System.getenv("AO_TEST_PASSWORD"));
+        ds=PostgresFixture.open();
         Migration.apply(ds);
     }
 
@@ -231,10 +227,7 @@ class JdbcPlanStoreTest {
         // Esquema próprio da fixture descartável. Reproduz os seis scripts publicados sem tocar no schema principal.
         var schema="prior_"+UUID.randomUUID().toString().replace("-","");
         tx(ds,c -> exec(c,"create schema "+schema));
-        var old=new PGSimpleDataSource();
-        old.setURL(System.getenv("AO_TEST_DSN"));
-        old.setUser(System.getenv("AO_TEST_USER"));
-        old.setPassword(System.getenv("AO_TEST_PASSWORD"));
+        var old=PostgresFixture.direct();
         old.setCurrentSchema(schema);
         var json=new ObjectMapper();
         var attempt=UUID.randomUUID();
