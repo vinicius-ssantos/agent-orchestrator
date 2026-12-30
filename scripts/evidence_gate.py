@@ -10,8 +10,11 @@ REPO = "vinicius-ssantos/agent-orchestrator"
 BUILD = {"Run bash mvnw -B -ntp clean verify", "Run python3 scripts/check_test_reports.py"}
 REQUIRED = {
     "fundacao.yml": {"java (21)": BUILD, "java (25)": BUILD},
-    "planejamento.yml": {"planejamento": {"Validar manifesto e fontes", "Validar OpenSpec"}},
-    "sdk.yml": {"fixtures": {"Executor contra API simulada", "Imagem do executor recusa chave de API"}},
+    "planejamento.yml": {"planejamento": {"Validar manifesto e fontes", "Validar OpenSpec",
+                                          "Validar gate de evidências sem acesso externo",
+                                          "Verificar contratos offline do Codex (AO-17)"}},
+    "sdk.yml": {"fixtures": {"Executor contra API simulada", "Imagem do executor recusa chave de API",
+                             "Verificar sandbox do executor sem acesso externo"}},
     "imagem.yml": {"imagem": {"Testar e empacotar", "Subir coordenador e worker contra PostgreSQL real",
                               "Scan sem CRITICAL e SBOM", "Construir e verificar o executor Claude"}},
 }
@@ -37,7 +40,9 @@ def git(*args):
                                    timeout=30, stderr=subprocess.DEVNULL)
 
 
-def ref(pr, head):
+def ref(pr, head, number):
+    require(pr["number"] == number and pr["state"] == "open" and pr["merged"] is False
+            and pr["draft"] is False, "PR ausente, fechado ou em rascunho")
     require(pr["head"]["repo"]["full_name"] == REPO and pr["base"]["repo"]["full_name"] == REPO
             and pr["base"]["ref"] == "main" and pr["head"]["sha"] == head, "PR fora do escopo ou SHA divergente")
     return pr["head"]["ref"]
@@ -55,7 +60,7 @@ def verify_jobs(jobs, required, sha, run):
                     and matches[0]["conclusion"] == "success", "etapa obrigatória ausente ou sem sucesso")
 
 
-def run_set(get, sha, branch, number):
+def run_set(get, sha, branch, number, base):
     page = get(f"actions/runs?head_sha={sha}&event=pull_request&per_page=100")
     runs = page["workflow_runs"]
     require(len(runs) == page["total_count"], "lista de execuções truncada")
@@ -69,7 +74,8 @@ def run_set(get, sha, branch, number):
                 and r["head_repository"]["full_name"] == REPO and r["repository"]["full_name"] == REPO,
                 "execução de outra origem")
         require(r["status"] == "completed" and r["conclusion"] == "success", "CI pendente ou sem sucesso")
-        links = [p for p in r["pull_requests"] if p["number"] == number and p["head"]["sha"] == sha]
+        links = [p for p in r["pull_requests"] if p["number"] == number and p["head"]["sha"] == sha
+                 and p["base"]["sha"] == base]
         require(len(links) == 1, "execução sem vínculo inequívoco ao PR")
         selected[filename] = r
     return selected
@@ -80,7 +86,7 @@ def qualify(policy, get=api, read=git):
     require(type(number) is int and number > 0 and re.fullmatch("[a-f0-9]{40}", sha), "referência inválida")
     url = f"pulls/{number}"
     pr = get(url)
-    branch = ref(pr, sha)
+    branch = ref(pr, sha, number)
     require(pr["base"]["sha"] == policy["base"] and re.fullmatch("[a-f0-9]{40}", policy["base"]),
             "base divergente")
     require(read("rev-parse", "--verify", sha+"^{commit}").decode().strip() == sha, "commit ausente")
@@ -97,7 +103,7 @@ def qualify(policy, get=api, read=git):
         obj = sha+":"+path
         require(read("rev-parse","--verify",obj).decode().strip() == item["sha"], "blob divergente")
         require(hashlib.sha256(read("cat-file","blob",obj)).hexdigest() == files[path], "hash divergente")
-    runs = run_set(get, sha, branch, number)
+    runs = run_set(get, sha, branch, number, policy["base"])
     evidence = {}
     for filename, run in runs.items():
         run_id = run["id"]
@@ -106,12 +112,13 @@ def qualify(policy, get=api, read=git):
         require(page["total_count"] == len(jobs), "lista de jobs truncada")
         verify_jobs(jobs, REQUIRED[filename], sha, run)
         evidence[filename] = {"run":run_id,"attempt":run["run_attempt"],"jobs":[j["id"] for j in jobs]}
-    again = run_set(get, sha, branch, number)
+    again = run_set(get, sha, branch, number, policy["base"])
     for name, run in again.items():
         require((run["id"],run["run_attempt"]) == (evidence[name]["run"],evidence[name]["attempt"]),
                 "CI alterado durante a verificação")
     latest = get(url)
-    require(ref(latest,sha) == branch and latest["base"]["sha"] == policy["base"], "base ou branch alterada")
+    require(ref(latest,sha,number) == branch and latest["base"]["sha"] == policy["base"], "base ou branch alterada")
+    require(get("git/ref/heads/main")["object"]["sha"] == policy["base"], "main avançou após a revisão")
     return {"repository":REPO,"pr":number,"head":sha,"base":policy["base"],"files":files,"checks":evidence}
 
 

@@ -11,6 +11,10 @@ O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por
 - **WHEN** faltar o vínculo do PR ao job, mudar a tentativa durante a leitura ou divergir o hash de um arquivo autorizado
 - **THEN** a verificação SHALL bloquear sem emitir qualificação nem alterar o PR.
 
+#### Scenario: Mudança do PR ou da base revisada
+- **WHEN** o PR fechar, entrar em rascunho ou a base dos jobs divergir da revisão ou da referência atual de main
+- **THEN** o gate SHALL recusar a evidência mesmo se os cinco jobs anteriores forem bem-sucedidos.
+
 ### Requirement: AO-27 Review, correção limitada e segregação
 O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por evidencias. Revisão especializada proporcional ao risco, independência quando exigida, limites de correção e evidência de achados; evaluators auxiliares.
 

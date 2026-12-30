@@ -7,9 +7,9 @@ PREFIX = "br.com.vinicius.orchestrator."
 MINIMUM = {
     "domain.ArchitectureTest": 2, "domain.ContractTest": 5, "domain.DagTest": 2,
     "domain.TaskLifecycleTest": 3, "persistence.JdbcGoalStoreTest": 12,
-    "persistence.JdbcAdmissionStoreTest": 17, "service.WaveServiceTest": 10,
+    "persistence.JdbcAdmissionStoreTest": 22, "service.WaveServiceTest": 10,
     "service.PrServiceTest": 7, "service.ClaudeServiceTest": 5,
-    "service.ClaudeClientTest": 3, "service.KeContextTest": 5,
+    "service.ClaudeClientTest": 3, "service.KeContextTest": 5, "service.AdvisorUsageTest": 1,
 }
 
 
@@ -26,7 +26,7 @@ def verify(directory, minimum=MINIMUM):
         if any(root.get(key) != "0" for key in ("errors", "failures", "skipped")):
             raise ValueError(f"contadores ausentes ou falha em {name}")
         cases = root.findall("testcase")
-        if not cases or str(len(cases)) != root.get("tests"):
+        if not cases or str(len(cases)) != root.get("tests") or len({c.get("name") for c in cases}) != len(cases):
             raise ValueError(f"quantidade de testes inconsistente em {name}")
         for case in cases:
             if not case.get("name") or case.get("classname") != name:
