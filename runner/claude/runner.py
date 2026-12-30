@@ -3,7 +3,7 @@
 Escuta em loopback. POST /run {"prompt", "session_id"?} devolve NDJSON com os eventos.
 GET /ready diz se pode receber trabalho. Nunca usa chave de API nem consumo excedente.
 """
-import asyncio, json, os, sys, threading, time
+import asyncio, json, os, re, sys, threading, time
 from contextlib import aclosing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, RateLimitEvent, ResultMessage,
@@ -14,6 +14,45 @@ FORBIDDEN = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", 
              "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "ANTHROPIC_FOUNDRY_API_KEY")
 
 
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("campo duplicado")
+        result[key] = value
+    return result
+
+
+def mcp_policy(path):
+    """A lista é de ferramentas MCP exatas. Nunca aceitar regras do shell ou curingas."""
+    def valid_name(name):
+        return isinstance(name, str) and "__" not in name and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", name)
+
+    try:
+        with open(path, encoding="utf-8") as f:
+            policy = json.load(f, object_pairs_hook=unique_fields)
+        if not isinstance(policy, dict) or policy.keys() != {"servers", "allowedTools"}:
+            raise ValueError
+        servers, tools = policy["servers"], policy["allowedTools"]
+        if not isinstance(servers, dict) or not isinstance(tools, list):
+            raise ValueError
+        if any(not valid_name(k) or not isinstance(v, dict) or not v for k, v in servers.items()):
+            raise ValueError
+        referenced = set()
+        for tool in tools:
+            if not isinstance(tool, str):
+                raise ValueError
+            prefix, server, name = tool.split("__")
+            if prefix != "mcp" or server not in servers or not valid_name(name):
+                raise ValueError
+            referenced.add(server)
+        if referenced != servers.keys() or len(set(tools)) != len(tools):
+            raise ValueError
+        return policy if tools else {}
+    except (OSError, ValueError, RecursionError):
+        raise SystemExit("política MCP inválida") from None
+
+
 def config(env, test_base_url=None):
     bad = [name for name in FORBIDDEN if env.get(name)]
     if bad:
@@ -22,8 +61,7 @@ def config(env, test_base_url=None):
         raise SystemExit("CLAUDE_CODE_OAUTH_TOKEN ausente (gere com: claude setup-token)")
     mcp = {}
     if env.get("AO_CLAUDE_MCP"):
-        with open(env["AO_CLAUDE_MCP"], encoding="utf-8") as f:
-            mcp = json.load(f)  # {"servers": {...}, "allowedTools": ["mcp__x__y"]}
+        mcp = mcp_policy(env["AO_CLAUDE_MCP"])
     home = env.get("AO_CLAUDE_HOME", "/tmp/claude-home")
     os.makedirs(home, exist_ok=True)
     child = {"HOME": home, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
@@ -134,9 +172,17 @@ def serve(runner, port):
 
         def do_POST(self):
             try:
-                body = json.loads(self.rfile.read(min(int(self.headers["content-length"]), 16384)))
+                size = int(self.headers["content-length"])
+                if self.path != "/run" or not 0 < size <= 16384 or self.headers.get("transfer-encoding"):
+                    return self.reply(400, "")
+                body = json.loads(self.rfile.read(size), object_pairs_hook=unique_fields)
+                if not isinstance(body, dict) or set(body) - {"prompt", "session_id"}:
+                    return self.reply(400, "")
                 prompt, session = body["prompt"], body.get("session_id")
-                assert self.path == "/run" and isinstance(prompt, str) and prompt
+                if not isinstance(prompt, str) or not prompt.strip():
+                    return self.reply(400, "")
+                if "session_id" in body and not (isinstance(session, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", session)):
+                    return self.reply(400, "")
             except Exception:
                 return self.reply(400, "")
             if runner.state() != "ready":
