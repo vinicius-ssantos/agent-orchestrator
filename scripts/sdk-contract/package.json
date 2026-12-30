@@ -1,0 +1,1 @@
+{"name":"ao-sdk-contract","private":true,"type":"module","dependencies":{"@openai/codex-sdk":"0.180.0","@openai/codex":"0.180.0"}}

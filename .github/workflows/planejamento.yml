@@ -19,3 +19,8 @@ jobs:
         run: python3 scripts/validate_plan.py
       - name: Validar OpenSpec
         run: npx --yes --package=@fission-ai/openspec@2.1.0 openspec validate --all --strict --no-interactive
+      - name: Verificar contratos offline do Codex (AO-17)
+        working-directory: scripts/sdk-contract
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test contract.test.mjs
