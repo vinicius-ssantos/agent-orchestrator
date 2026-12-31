@@ -25,3 +25,10 @@ Dentro do workspace, o ensaio instala marcadores descartáveis em CLAUDE.md, em 
 Rodar `python3 -I -O -B scripts/fixtures/test_authorized_checkout.py` e o job do SDK. Exigir AO_WORKTREE_PASS, AO_HOOK_SKILL_DENIAL_PASS, AO_TOOL_DENIAL_PASS e AO_SANDBOX_PASS com os mesmos SHA e digest quando presentes e conferir o sucesso do job. Os testes locais com imagem pré-existente conferem o código do runner e exercitam a API simulada. A qualificação em CI depende da imagem construída no evento. O escopo não inclui o pod da VPS, servidores MCP reais, checkout aberto ou execução de código arbitrário.
 
 Para reverter, suspender a qualificação desse workspace e retirar o incremento em PR. Manter o despacho bloqueado sem prova de isolamento. Não reutilizar um diretório nem remover contêineres compartilhados.
+
+## AO-12 — Qualificação em CI (31/12/2026)
+
+Os cinco checks passaram no head `1aced7d` do PR #64 e, depois das três integrações (#61, #64 e #63), na `main` `2d2725850415661e66187477e56bc9077b203949`. No job `fixtures` (164194796450) dessa revisão da `main`: 7 testes do checkout restrito, AO_WORKTREE_PASS com `cleanup=ok`, AO_HOOK_SKILL_DENIAL_PASS, AO_TOOL_DENIAL_PASS e AO_SANDBOX_PASS, com README SHA-256 `37c1eb2eab4461bc25fc55a3ee91786568744f7ca77e852b92d037f0760bd5b2`. Os jobs Java 21 e 25 registraram 101 testes cada, 22 de admissão, sem falhas nem ignorados.
+
+A prova usa API simulada e um único arquivo autorizado. Ela não cobre o pod da VPS, servidores MCP reais nem checkout aberto. O item principal de AO-12 permanece aberto.
+
