@@ -12,6 +12,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Validar gate de evidências sem acesso externo
+        run: python3 -B -O scripts/test_evidence_gate.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
