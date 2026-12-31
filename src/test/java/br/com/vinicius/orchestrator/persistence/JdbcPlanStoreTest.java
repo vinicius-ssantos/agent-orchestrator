@@ -98,6 +98,15 @@ class JdbcPlanStoreTest {
         assertThrows(IllegalStateException.class,() -> plans.replan(tenant,"g",change(Cause.CONTRACT_CHANGED,"web")));
     }
 
+    @Test void recheckRetriesAfterProvenAbsence() {
+        complete("api");
+        plans.replan(tenant,"g",change(Cause.CONTRACT_CHANGED,"api"));
+        expireAttempt(claim("recheck.r2.1"));
+        goals.reconcileFixture(tenant,"g","recheck.r2.1",task("recheck.r2.1").version());
+        assertEquals(TaskState.READY,task("recheck.r2.1").state());
+        assertEquals(GoalState.ACTIVE,goals.status(tenant,"g").state());
+    }
+
     @Test void simultaneousDistinctEventsHaveOnlyOneWinnerAndNoPartialWrites() throws Exception {
         var first=change(Cause.CONTRACT_CHANGED,"api");
         var second=change(Cause.CONTRACT_CHANGED,"web");

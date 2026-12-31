@@ -109,7 +109,7 @@ public final class DeterministicPlanner {
                 if (state == TaskState.COMPLETED) extra.add(id);
                 else extra.addAll(original.dependencies());
                 added.add(new Task(VERSION, check, original.source(), original.resourceId(), extra,
-                        original.priority(), 1));
+                        original.priority(), original.maxAttempts()));
                 if (state == TaskState.COMPLETED) {
                     replacements.put(id, check);
                     continue;
