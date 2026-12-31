@@ -35,3 +35,14 @@ Manter somente os grants locais: não atende à identidade externa. Delegar toda
 ## Rollback
 
 Desligar a verificação mantém o AO no modo de laboratório atual, com AO-11 aberta. Não habilitar efeitos externos por essa via.
+
+## Primeira fatia (31/12/2026)
+
+Implementada no laboratório sintético, no commit `73c0ceb`:
+
+- `WorkerIdentity` restringe reserva, início e conclusão ao principal do grant; o construtor sem identidade mantém o modo de laboratório, e nenhum processo do serviço configura o CAP;
+- `CapIdentity` usa uma leitura de metadados admitida como prova, porque o CAP não tem operação só de verificação;
+- três testes no PostgreSQL cobrem principal diferente, identidade indisponível e perda entre reserva, despacho e resultado;
+- `scripts/cap_identity_lab.py` passou contra o broker do CAP em `2e02c81`: identidade admitida; recusa de identidade não registrada, certificado de outro worker, chave errada, asserção expirada, tarefa expirada e principal diferente do grant; agente desabilitado; broker indisponível. As recusas conferem orçamento sem reserva nem uso, não o motivo devolvido pelo CAP.
+
+Limites: o roteiro não roda no CI, a imagem do CAP foi construída nesta máquina pela rede com proxy, e cada verificação consome orçamento da tarefa. Nada aqui qualifica identidade de produção nem fecha o AO-11.
