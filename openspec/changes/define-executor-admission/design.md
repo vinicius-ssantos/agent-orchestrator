@@ -22,5 +22,7 @@ Aceite: Testes reais de tentativa de escrita fora do workspace, prompt injection
 Admissão financeira antes de qualquer execução externa; reserva atômica, deadline, limite de turnos e retries; unknown não é zero.
 Aceite: Corrida por último orçamento, revogação, cancelamento e excesso; sem fallback pago implícito.
 
+O job offline da AO-12 limita o checkout ao README regular da revisão fornecida pelo Actions. Um Git temporário separado materializa o arquivo. O processo SDK recebe o conteúdo por entrada padrão, em contêiner isolado, sem acesso ao Git ou ao daemon. Configuração local, hooks, instruções do projeto e skills recebem marcadores de teste. O ensaio falha se um desses marcadores for executado ou transmitido.
+
 ## Seguranca e rollback
 Fail-closed em ausencia de autorizacao ou evidencia; preservar efeitos externos e reconciliar antes de retry. Feature flags para candidatos; rollback nao pode reabrir acesso revogado. CI e revisao automatizada no SHA exato; nenhuma chamada paga sem admissao.
