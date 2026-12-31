@@ -13,7 +13,7 @@ public final class UsageLedger {
     public enum Channel { SUBSCRIPTION, LOCAL, GITHUB, UNADMITTED }
     public record Entry(String taskId, UUID attemptId, UUID operationId, String budgetId,
                         Channel channel, String state, Long observedUnits,
-                        Long inputTokens, Long outputTokens) {}
+                        Long inputTokens, Long outputTokens, long planRevision) {}
     public record Snapshot(String goalId, List<Entry> attempts, long spentUnits, long reservedUnits,
                            Long subscriptionInputTokens, Long subscriptionOutputTokens) {}
 
@@ -22,7 +22,7 @@ public final class UsageLedger {
             select t.task_id,t.attempt_id,a.operation_id,a.budget_id,g.tool,a.state,a.observed_units,
                    case when g.tool='claude.ask' and a.state in ('COMPLETED','UNKNOWN','STARTED')
                         and count(*) filter(where g.tool='claude.ask' and a.state not in ('CANCELLED','RESERVED')) over ()=1
-                        and q.outcome='ok' then q.usage end
+                        and q.outcome='ok' then q.usage end,t.plan_revision
             from ao_attempt t
             left join ao_admission a using(tenant,goal_id,task_id,attempt_id)
             left join ao_grant g on g.tenant=a.tenant and g.grant_id=a.grant_id
@@ -39,7 +39,7 @@ public final class UsageLedger {
                 String usage=r.getString(8);
                 return new Entry(r.getString(1),r.getObject(2,UUID.class),r.getObject(3,UUID.class),
                     r.getString(4),channel,r.getString(6),r.getObject(7,Long.class),
-                    token(usage,"input_tokens"),token(usage,"output_tokens"));
+                    token(usage,"input_tokens"),token(usage,"output_tokens"),r.getLong(9));
             },tenant,goal));
         long spent=0, reserved=0;
         Long input=0L, output=0L;

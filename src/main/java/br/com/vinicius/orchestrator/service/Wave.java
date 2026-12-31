@@ -2,6 +2,7 @@ package br.com.vinicius.orchestrator.service;
 
 import br.com.vinicius.orchestrator.domain.Contracts;
 import br.com.vinicius.orchestrator.domain.Contracts.*;
+import br.com.vinicius.orchestrator.domain.DeterministicPlanner;
 import br.com.vinicius.orchestrator.persistence.*;
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
@@ -19,12 +20,14 @@ public final class Wave {
     static final String REPORT_TASK="report.expiry";
     static final Source SOURCE=new Source("internal/wave1","0".repeat(40));
     private final JdbcGoalStore goals;
+    private final JdbcPlanStore plans;
     private final UsageLedger ledger;
     private final JdbcAdmissionStore admission;
     private final JdbcReportStore reports;
     private final JdbcPrStore prs;
     private final JdbcClaudeStore asks;
     public Wave(DataSource ds){
+        this.plans=new JdbcPlanStore(ds);
         this.ledger=new UsageLedger(ds);
         this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);this.reports=new JdbcReportStore(ds);this.prs=new JdbcPrStore(ds);this.asks=new JdbcClaudeStore(ds);
     }
@@ -33,7 +36,7 @@ public final class Wave {
     static Source repository(String name){return new Source(name,"0".repeat(40));}
 
     static byte[] input(String goal,String task){
-        return ("wave1\n"+goal+"\n"+task).getBytes(StandardCharsets.UTF_8);
+        return FixtureCoordinator.input(goal,task);
     }
     static String sha256(byte[] bytes){
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}
@@ -76,6 +79,19 @@ public final class Wave {
     public void submit(String goal,String budget,Duration deadline,List<String> specs){
         if(specs.stream().map(s->s.split(":",2)[0]).anyMatch(s->s.equals(REPORT_TASK)||s.equals(PR_TASK)||s.equals(CLAUDE_TASK)))throw new IllegalArgumentException("tarefa reservada");
         submit(goal,budget,deadline,specs,task->input(goal,task));
+    }
+    /** O template descreve etapas locais. Cada execução continua exigindo grant de fixture.hash. */
+    public void plan(String goal,String budget,Duration deadline,DeterministicPlanner.Template template,String parent){
+        var g=new Goal(1,goal,parent,"wave1",List.of(SOURCE),Set.of(Contracts.Capability.READ),
+            List.of("digest deterministico"),POLICY,budget,Instant.now().plus(deadline));
+        var plan=DeterministicPlanner.initial(g,template,WORKSPACE);
+        var expected=new HashMap<String,String>();
+        for(var task:plan.tasks())expected.put(task.taskId(),sha256(input(goal,task.taskId())));
+        goals.submitAdmissionFixture(TENANT,g,plan,expected);
+    }
+    public JdbcPlanStore.Revision replan(String goal,DeterministicPlanner.Change change){
+        goals.admissionFixtureStatus(TENANT,goal);
+        return plans.replan(TENANT,goal,change);
     }
     /**
      * Relatório de validades: o texto é montado aqui, guardado e vira a entrada da tarefa.
@@ -122,8 +138,8 @@ public final class Wave {
         goals.requestCancel(TENANT,goal,g.version());
     }
     public Map<String,Object> status(String goal){
-        var g=goals.admissionFixtureStatus(TENANT,goal);
-        return Map.of("goal",goal,"state",g.state(),"tasks",goals.tasks(TENANT,goal));
+        var snapshot=plans.observeAdmission(TENANT,goal);
+        return Map.of("goal",goal,"state",snapshot.state(),"tasks",snapshot.tasks(),"plan",snapshot.plan());
     }
     /** Evidência sem segredos: journal completo e digests qualificados. */
     public Map<String,Object> export(String goal){
@@ -138,6 +154,7 @@ public final class Wave {
         var out=new LinkedHashMap<String,Object>(Map.of("goal",goal,"state",goals.admissionFixtureStatus(TENANT,goal).state(),
             "journal",journal,"evidence",evidence));
         out.put("ledger",ledger.read(TENANT,goal));
+        out.put("plans",plans.history(TENANT,goal));
         prs.find(TENANT,goal).map(JdbcPrStore.Pr::url).ifPresent(url->out.put("pullRequest",url));
         asks.find(TENANT,goal).ifPresent(run->{
             var claude=new LinkedHashMap<String,Object>();

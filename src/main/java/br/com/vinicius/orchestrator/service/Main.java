@@ -1,6 +1,7 @@
 package br.com.vinicius.orchestrator.service;
 
 import br.com.vinicius.orchestrator.persistence.Migration;
+import br.com.vinicius.orchestrator.domain.DeterministicPlanner.*;
 import com.sun.net.httpserver.HttpServer;
 import org.postgresql.ds.PGSimpleDataSource;
 import tools.jackson.databind.ObjectMapper;
@@ -23,6 +24,8 @@ public final class Main {
              revoke <grant>
              pr <objetivo> <budget> <minutos> <dono/repo> <caminho.md> <titulo>   (texto novo na entrada padrão)
              submit <objetivo> <budget> <minutos> <tarefa[:dep+dep]>...
+             plan <objetivo> <budget> <minutos> SIMPLE|OPENSPEC|ADR|OPENSPEC_ADR [objetivo-pai]
+             replan <objetivo> <revisão> <sequência> <uuid> CONTRACT_CHANGED|EVIDENCE_REJECTED|NO_PROGRESS <tarefa>
              report <objetivo> <budget> <minutos>   (linhas "nome;AAAA-MM-DD" na entrada padrão)
              status <objetivo> | export <objetivo> | cancel <objetivo>""";
 
@@ -63,6 +66,17 @@ public final class Main {
             case "revoke"->wave.revoke(UUID.fromString(args[1]));
             case "submit"->wave.submit(args[1],args[2],Duration.ofMinutes(Long.parseLong(args[3])),
                 List.of(args).subList(4,args.length));
+            case "plan"->{
+                if(args.length!=5&&args.length!=6)throw new IllegalArgumentException(USAGE);
+                wave.plan(args[1],args[2],Duration.ofMinutes(Long.parseLong(args[3])),
+                    Template.valueOf(args[4]),args.length==6?args[5]:null);
+            }
+            case "replan"->{
+                if(args.length!=7)throw new IllegalArgumentException(USAGE);
+                var change=new Change(UUID.fromString(args[4]),Long.parseLong(args[2]),Long.parseLong(args[3]),
+                    Cause.valueOf(args[5]),args[6]);
+                System.out.println(json.writeValueAsString(wave.replan(args[1],change)));
+            }
             case "report"->wave.report(args[1],args[2],Duration.ofMinutes(Long.parseLong(args[3])),LocalDate.now(ZoneOffset.UTC),
                 new String(System.in.readNBytes(8192),StandardCharsets.UTF_8).lines().toList());
             case "status"->System.out.println(json.writeValueAsString(wave.status(args[1])));

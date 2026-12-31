@@ -46,7 +46,7 @@ public final class JdbcGoalStore {
         return one(c,"select attempt_id,worker_id,fence,lease_until,state from ao_attempt where tenant=? and goal_id=? and task_id=? and attempt_id=?",
             r->new A(r.getObject(1,UUID.class),r.getString(2),r.getLong(3),instant(r,4),r.getString(5)),tenant,goal,t.id(),t.attempt());
     }
-    private static void event(Connection c,String tenant,String goal,String kind,String task) throws SQLException{
+    static void event(Connection c,String tenant,String goal,String kind,String task) throws SQLException{
         long seq=one(c,"update ao_goal set event_seq=event_seq+1 where tenant=? and goal_id=? returning event_seq",r->r.getLong(1),tenant,goal);
         UUID e=UUID.randomUUID();
         exec(c,"insert into ao_journal(tenant,goal_id,seq,event_id,kind,task_id) values(?,?,?,?,?,?)",tenant,goal,seq,e,kind,task);
@@ -69,7 +69,7 @@ public final class JdbcGoalStore {
         cas(exec(c,"update ao_goal set state=?,version=version+1 where tenant=? and goal_id=? and version=?",s.name(),tenant,goal,g.version())==1);
         event(c,tenant,goal,"GOAL_"+s.name(),null);
     }
-    private static void promote(Connection c,String tenant,String goal) throws SQLException{
+    static void promote(Connection c,String tenant,String goal) throws SQLException{
         var ids=query(c,"""
             select t.task_id from ao_task t where t.tenant=? and t.goal_id=? and t.state='PLANNED'
             and not exists(select 1 from ao_dependency d join ao_task p on p.tenant=d.tenant and p.goal_id=d.goal_id and p.task_id=d.predecessor
@@ -110,14 +110,17 @@ public final class JdbcGoalStore {
         return submit(tenant,goal,plan,"ADMISSION_FIXTURE",expected);
     }
     private GoalView submit(String tenant,Goal goal,Plan plan,String mode,Map<String,String> expected){
-        id(tenant);Dag.validate(goal,plan);if(plan.revision()!=1)throw new IllegalArgumentException("replanejamento ainda indisponivel");
+        id(tenant);Dag.validate(goal,plan);if(plan.revision()!=1)throw new IllegalArgumentException("submissão exige revisão inicial");
         return tx(ds,c->{
             String g=goal.goalId();
             int n=exec(c,"insert into ao_goal(tenant,goal_id,parent_goal_id,goal_payload,plan_payload,plan_revision,deadline,state,execution_mode) values(?,?,?,?,?,1,?,'PLANNED',?) on conflict(tenant,goal_id) do nothing",
                 tenant,g,goal.parentGoalId(),json.writeValueAsString(goal),json.writeValueAsString(plan),goal.deadline(),mode);
             G locked=lockGoal(c,tenant,g);
             if(n==0){
-                var old=one(c,"select goal_payload,plan_payload from ao_goal where tenant=? and goal_id=?",r->List.of(r.getString(1),r.getString(2)),tenant,g);
+                var old=one(c,"""
+                    select g.goal_payload,p.plan_payload from ao_goal g join ao_plan_revision p using (tenant,goal_id)
+                    where g.tenant=? and g.goal_id=? and p.revision=1
+                    """,r->List.of(r.getString(1),r.getString(2)),tenant,g);
                 cas(goal.equals(json.readValue(old.get(0),Goal.class))&&plan.equals(json.readValue(old.get(1),Plan.class))&&mode.equals(locked.mode()));
                 if(mode.equals("ADMISSION_FIXTURE")){
                     for(var e:expected.entrySet())cas(count(c,"select count(*) from ao_task where tenant=? and goal_id=? and task_id=? and expected_fixture_digest=?",tenant,g,e.getKey(),e.getValue())==1);
@@ -125,18 +128,34 @@ public final class JdbcGoalStore {
                 return view(locked);
             }
             cas(now(c).isBefore(goal.deadline()));
+            if(goal.parentGoalId()!=null){
+                var parent=one(c,"""
+                    select goal_payload from ao_goal where tenant=? and goal_id=? and execution_mode=?
+                    and state in ('PLANNED','ACTIVE') and deadline>clock_timestamp() for share
+                    """,r->json.readValue(r.getString(1),Goal.class),tenant,goal.parentGoalId(),mode);
+                DeterministicPlanner.validateChild(parent,goal);
+            }
             for(var t:plan.tasks()){
-                var resource=t.source().repository()+":"+t.resourceId();
-                exec(c,"insert into ao_task(tenant,goal_id,task_id,repository,commit_sha,resource_key,priority,max_attempts,state,expected_fixture_digest) values(?,?,?,?,?,?,?,?,'PLANNED',?)",
-                    tenant,g,t.taskId(),t.source().repository(),t.source().commitSha(),resource,t.priority(),t.maxAttempts(),expected.get(t.taskId()));
+                insertTask(c,tenant,g,t,expected.get(t.taskId()));
             }
             for(var t:plan.tasks())for(var p:t.dependencies())exec(c,"insert into ao_dependency values(?,?,?,?)",tenant,g,t.taskId(),p);
             event(c,tenant,g,"GOAL_CREATED",null);
+            exec(c,"insert into ao_plan_revision(tenant,goal_id,revision,plan_payload,journal_seq) values(?,?,1,?,1)",
+                tenant,g,json.writeValueAsString(plan));
             return view(lockGoal(c,tenant,g));
         });
     }
+    static void insertTask(Connection c,String tenant,String goal,Task t,String digest) throws SQLException{
+        var resource=t.source().repository()+":"+t.resourceId();
+        exec(c,"insert into ao_task(tenant,goal_id,task_id,repository,commit_sha,resource_key,priority,max_attempts,state,expected_fixture_digest) values(?,?,?,?,?,?,?,?,'PLANNED',?)",
+            tenant,goal,t.taskId(),t.source().repository(),t.source().commitSha(),resource,t.priority(),t.maxAttempts(),digest);
+    }
     public GoalView status(String tenant,String goal){return tx(ds,c->view(lockGoal(c,tenant,goal)));}
-    public List<TaskView> tasks(String tenant,String goal){return tx(ds,c->{lockGoal(c,tenant,goal);return query(c,"select "+TCOL+" from ao_task where tenant=? and goal_id=? order by task_id",r->view(taskRow(r)),tenant,goal);});}
+    public List<TaskView> tasks(String tenant,String goal){return tx(ds,c->{lockGoal(c,tenant,goal);return tasks(c,tenant,goal);});}
+    static List<TaskView> tasks(Connection c,String tenant,String goal) throws SQLException{
+        return List.copyOf(query(c,"select "+TCOL+" from ao_task where tenant=? and goal_id=? order by task_id",
+            r->view(taskRow(r)),tenant,goal));
+    }
     public GoalView activate(String tenant,String goal,long version){return control(tenant,goal,version,GoalLifecycle.Action.ACTIVATE);}
     public GoalView pause(String tenant,String goal,long version){return control(tenant,goal,version,GoalLifecycle.Action.PAUSE);}
     public GoalView resume(String tenant,String goal,long version){return control(tenant,goal,version,GoalLifecycle.Action.RESUME);}
@@ -191,7 +210,10 @@ public final class JdbcGoalStore {
                 Instant expiry=now(c).plusMillis(ms);
                 if(expiry.isAfter(g.deadline()))expiry=g.deadline();
                 cas(now(c).isBefore(expiry));
-                exec(c,"insert into ao_attempt values(?,?,?,?,?,?,?,'RUNNING')",tenant,goal,t.id(),a,worker,f,expiry);
+                cas(exec(c,"""
+                    insert into ao_attempt(tenant,goal_id,task_id,attempt_id,worker_id,fence,lease_until,state,plan_revision)
+                    select tenant,goal_id,?,?,?,?,?,'RUNNING',plan_revision from ao_goal where tenant=? and goal_id=?
+                    """,t.id(),a,worker,f,expiry,tenant,goal)==1);
                 cas(exec(c,"update ao_task set state='RUNNING',attempt_id=?,attempts=attempts+1,version=version+1 where tenant=? and goal_id=? and task_id=? and version=? and state='ADMITTED'",a,tenant,goal,t.id(),t.version())==1);
                 event(c,tenant,goal,"TASK_RUNNING",t.id());
                 return Optional.of(new Lease(tenant,goal,t.id(),a,worker,f,t.version()+1,expiry));

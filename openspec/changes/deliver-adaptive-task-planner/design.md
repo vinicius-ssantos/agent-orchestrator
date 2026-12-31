@@ -10,6 +10,8 @@ Consultar docs/especificacoes/AO-especificacao-Spring-AI-v2.md e ADRs; privilegi
 Templates OpenSpec/ADRs, goal hierarchy, seleção de tarefa, detecção de ausência de progresso e replan por eventos relevantes; fast path para tarefa simples.
 Aceite: DAG válido, tarefas acíclicas, histórico preservado, limite de replan, scheduler sem polling LLM.
 
+O [ADR 0011](../../../docs/adr/0011-planejamento-versionado.md) define os templates, a hierarquia e o modelo transacional. O comando de revisão recebe apenas o identificador do evento, a observação esperada, a causa e o alvo. A validação do DAG e o lock do motor protegem o despacho. A V7 associa cada tentativa à revisão e preserva o histórico anterior.
+
 ### AO-23 #23
 PlannerPort ChatModel/ChatClient e structured output; validar schema e semântica, scope, DAG, dependências e orçamento antes de admitir.
 Aceite: Comparar template Java e LLM, JSON inválido, retries aninhados e stream incompleto; custo acumulado e nenhuma ação não validada.

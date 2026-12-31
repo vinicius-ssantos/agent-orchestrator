@@ -1,9 +1,11 @@
 package br.com.vinicius.orchestrator.domain;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -52,7 +54,7 @@ public final class Contracts {
                        Set<String> dependencies, int priority, int maxAttempts) {
         public Task {
             schema(schemaVersion); id(taskId); id(resourceId); Objects.requireNonNull(source);
-            dependencies = Set.copyOf(dependencies); dependencies.forEach(Contracts::id);
+            dependencies = Collections.unmodifiableSet(new TreeSet<>(dependencies)); dependencies.forEach(Contracts::id);
             if(dependencies.contains(taskId) || dependencies.size()>32 || priority<0 || priority>100 || maxAttempts<1 || maxAttempts>5)
                 throw new IllegalArgumentException("limites da tarefa");
         }

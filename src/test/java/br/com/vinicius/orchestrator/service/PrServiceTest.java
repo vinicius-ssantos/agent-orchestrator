@@ -5,7 +5,8 @@ import br.com.vinicius.orchestrator.persistence.*;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.postgresql.ds.PGSimpleDataSource;
+import br.com.vinicius.orchestrator.PostgresFixture;
+import com.zaxxer.hikari.HikariDataSource;
 import tools.jackson.databind.ObjectMapper;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -16,7 +17,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfEnvironmentVariable(named="AO_TEST_DSN",matches=".+")
 class PrServiceTest {
-    private static PGSimpleDataSource ds;
+    private static HikariDataSource ds;
+    @AfterAll static void closeFixture(){ if(ds!=null) ds.close(); }
     private final List<String> calls=new ArrayList<>();
     private final Map<String,String> branches=new HashMap<>(),files=new HashMap<>();
     private final List<String> pulls=new ArrayList<>();
@@ -27,9 +29,7 @@ class PrServiceTest {
     private JdbcGoalStore goals;
 
     @BeforeAll static void database(){
-        String url=System.getenv("AO_TEST_DSN");
-        if(!url.matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/ao_m1_fixture"))throw new IllegalStateException("apenas fixture");
-        ds=new PGSimpleDataSource();ds.setURL(url);ds.setUser(System.getenv("AO_TEST_USER"));ds.setPassword(System.getenv("AO_TEST_PASSWORD"));
+        ds=PostgresFixture.open();
         Migration.apply(ds);
     }
     @BeforeEach void init() throws Exception {
