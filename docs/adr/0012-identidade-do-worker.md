@@ -28,6 +28,15 @@ Somente com o laboratório sintético do CAP, sem credencial real nem chamada pa
 
 Isso não fecha AO-11. Faltam autoridade real, prova de ponta a ponta no SHA e a admissão do uso do CAP nesse escopo pelas regras dele.
 
+## O que ainda impede qualificar o AO-11
+
+- **Autoridade real:** só existe o laboratório sintético. Nenhum processo do serviço configura `CapIdentity`, e não há inscrição, rotação nem guarda de chave de um worker real.
+- **Prova de identidade:** a leitura de metadados consome orçamento e depende de um repositório admitido na tarefa. Ela comprova o worker no momento da chamada, não autoriza a escrita que vem depois.
+- **Alcance:** só o `ExecutorPort` sintético passa pela verificação. `github.pr` e `claude.ask` não a usam.
+- **Ações sem identidade:** cancelar, consultar e listar eventos continuam exigindo apenas a credencial do grant.
+- **Vínculo:** a tarefa do CAP é fixa na configuração, sem relação com cada grant, e não há reconciliação após restore.
+- **Motivo da recusa:** o AO devolve a mesma negação para qualquer falha e não registra se foi o CAP que recusou ou se ele estava indisponível.
+
 ## Alternativas
 
 Manter somente os grants locais: não atende à identidade externa. Delegar toda a autorização ao CAP: exigiria SHA e ferramentas que o catálogo não tem e duplicaria a autoridade do AO.

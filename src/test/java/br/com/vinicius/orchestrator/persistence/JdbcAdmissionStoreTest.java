@@ -124,6 +124,17 @@ class JdbcAdmissionStoreTest {
         assertThrows(JdbcAdmissionStore.Denied.class,()->executor.start(f.credential(),f.request(),INPUT));
         assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
     }
+    @Test void cancelDuringExecutionRejectsLateResultAndRetainsUnknownUsage(){
+        var f=fixture("g","r");executor.reserve(f.credential(),f.request());
+        var cancelling=new LocalHashExecutor(store,bytes->{
+            assertEquals(Status.UNKNOWN,executor.cancel(f.credential(),f.request().operationId()).status());
+            return Migration.sha256(bytes);
+        });
+        var result=cancelling.start(f.credential(),f.request(),INPUT);
+        assertEquals(Status.UNKNOWN,result.status());assertNull(result.observedUnits());assertNull(result.resultDigest());
+        assertThrows(JdbcAdmissionStore.Denied.class,()->executor.start(f.credential(),f.request(),INPUT));
+        assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
+    }
     private JdbcGoalStore.Lease lease(Request r){
         return new JdbcGoalStore.Lease(tenant,r.goalId(),r.taskId(),r.attemptId(),r.workerId(),r.expectedFence(),r.expectedTaskVersion(),r.deadline());
     }

@@ -38,3 +38,16 @@ A prova usa API simulada e um único arquivo autorizado. Ela não cobre o pod da
 O ensaio passou a tentar estourar os limites, em vez de só ler os valores: processos até `EAGAIN`, escrita além do tmpfs até `ENOSPC` e alocação de 1 GiB em processo filho, encerrado pelo OOM killer (com `--memory-swap` igual à memória). Marcador: `AO_RESOURCE_DENIAL_PASS`. O limite de CPU continua conferido apenas pelo valor configurado.
 
 Na máquina de desenvolvimento o Docker usa cgroup v1: as três provas passaram numa cópia temporária sem as leituras de cgroup v2. O ensaio completo vale somente com o resultado do CI no SHA avaliado. O item principal de AO-12 permanece aberto.
+
+## AO-13 — Conferência do aceite (31/12/2026)
+
+| Item do aceite | Teste |
+|---|---|
+| Corrida pelo último orçamento | `lastBudgetUnitRaceAcrossGoals` |
+| Revogação | `deniesMissingExpiredRevokedAndForgedScope`, `revocationDuringExecutionDeniesEgressAndRetainsUnknownUsage`, `recoveryCancelsUnstartedEvenAfterGrantRevocation` |
+| Cancelamento antes e durante a execução | `cancelBeforeStartRefundsOnlyUnspent`, `goalCancellationPreventsStart`, `cancelDuringExecutionRejectsLateResultAndRetainsUnknownUsage` (novo) |
+| Excesso e prazo | `excessIsDeniedWithoutReservation`, `deadlinePassedAfterReserveBlocksStart` |
+| Desconhecido não é zero | `interruptedAdapterDoesNotRetryOrClaimZeroUsage`, `startedUnknownRetainsWriterAndBudgetAcrossRestart` |
+| Sem fallback pago implícito | `runner/claude/test_runner.py::test_refuses_other_billing_modes` e a recusa de chave de API pela imagem no CI |
+
+São provas de laboratório, em unidades sintéticas. Nenhuma mede custo real em um provedor.
