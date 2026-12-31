@@ -31,6 +31,12 @@ O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por
 - **THEN** o executor recusa a inicialização sem abrir sessão
 - **AND** uma requisição não pode alterar a política de ferramentas ou fornecer um caminho de sessão
 
+#### Scenario: Checkout real e execução offline no escopo autorizado
+- **WHEN** o workflow do próprio repositório qualifica o README regular do SHA do evento
+- **THEN** um worktree destacado temporário confere os bytes do objeto, sem hooks, filtros, credenciais ou escrita na origem
+- **AND** o executor recebe apenas o conteúdo conferido e bloqueia instruções locais, ferramentas, escrita fora do workspace e saída de rede
+- **AND** a prova exige limpeza do diretório e do contêiner da execução, mesmo diante de recusa
+
 ### Requirement: AO-13 Reserva mínima, cancelamento e deadline global
 O AO SHALL avaliar ou entregar a capacidade delimitada e registrar a decisao por evidencias. Admissão financeira antes de qualquer execução externa; reserva atômica, deadline, limite de turnos e retries; unknown não é zero.
 
