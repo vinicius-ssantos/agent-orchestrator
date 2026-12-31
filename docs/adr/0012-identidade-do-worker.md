@@ -45,4 +45,6 @@ Implementada no laboratório sintético, no commit `73c0ceb`:
 - três testes no PostgreSQL cobrem principal diferente, identidade indisponível e perda entre reserva, despacho e resultado;
 - `scripts/cap_identity_lab.py` passou contra o broker do CAP em `2e02c81`: identidade admitida; recusa de identidade não registrada, certificado de outro worker, chave errada, asserção expirada, tarefa expirada e principal diferente do grant; agente desabilitado; broker indisponível. As recusas conferem orçamento sem reserva nem uso, não o motivo devolvido pelo CAP.
 
-Limites: o roteiro não roda no CI, a imagem do CAP foi construída nesta máquina pela rede com proxy, e cada verificação consome orçamento da tarefa. Nada aqui qualifica identidade de produção nem fecha o AO-11.
+O workflow `cap.yml` passou a executar o roteiro no CI, com o CAP fixado em `2e02c81`; vale como evidência somente o resultado no SHA avaliado.
+
+Limites: a imagem do laboratório depende dos pacotes publicados pelo Alpine no momento da construção, e cada verificação consome orçamento da tarefa. Nada aqui qualifica identidade de produção nem fecha o AO-11.

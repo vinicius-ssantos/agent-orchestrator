@@ -1,0 +1,35 @@
+name: Identidade CAP (laboratório)
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  identidade-cap:
+    # O host precisa alcançar a rede interna do Docker pelo IP; por isso só runner do GitHub.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AO_TEST_DSN: jdbc:postgresql://127.0.0.1:5432/ao_m1_fixture
+      AO_TEST_USER: ao_fixture
+      AO_TEST_PASSWORD: ao_ci_fixture_only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: vinicius-ssantos/credential-authority-platform
+          ref: 2e02c81455babd4156741bbea11e74967c59378c
+          path: .cap
+          persist-credentials: false
+      - run: bash scripts/ci_postgres.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Identidade contra o broker sintético do CAP (ADR 0012)
+        run: python3 -B scripts/cap_identity_lab.py --cap .cap
+      - name: Remover banco da execução
+        if: always() && env.AO_DB_CONTAINER != ''
+        run: docker rm -f "$AO_DB_CONTAINER"
