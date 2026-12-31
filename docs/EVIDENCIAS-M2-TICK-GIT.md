@@ -51,3 +51,9 @@ Na máquina de desenvolvimento o Docker usa cgroup v1: as três provas passaram 
 | Sem fallback pago implícito | `runner/claude/test_runner.py::test_refuses_other_billing_modes` e a recusa de chave de API pela imagem no CI |
 
 São provas de laboratório, em unidades sintéticas. Nenhuma mede custo real em um provedor.
+
+## AO-11 e AO-12 — Execução em CI na branch (31/12/2026)
+
+No commit `44a03518d6d29bbccd83e11b7c15fce2a0b1a379`, com gatilho de push temporário para a branch (removido em seguida), os seis checks passaram. Job `fixtures` (164286306036): `AO_RESOURCE_DENIAL_PASS` e `AO_SANDBOX_PASS` com cgroup v2. Job `identidade-cap` (164286305908): as três fases e a limpeza `PASS`, com o CAP em `2e02c81`. Java: 114 testes.
+
+Vale só para esse SHA. A integração exige CI e revisão no SHA do PR. Os itens principais de AO-11 e AO-12 permanecem abertos.
