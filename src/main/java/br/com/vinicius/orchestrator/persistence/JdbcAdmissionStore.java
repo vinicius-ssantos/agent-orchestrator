@@ -18,7 +18,24 @@ import static br.com.vinicius.orchestrator.persistence.Sql.*;
 public final class JdbcAdmissionStore {
     private final DataSource ds;
     private final ObjectMapper json=new ObjectMapper();
-    public JdbcAdmissionStore(DataSource ds){this.ds=Objects.requireNonNull(ds);}
+    private final WorkerIdentity identity;
+    /** Modo de laboratório: sem identidade externa (ADR 0007). */
+    public JdbcAdmissionStore(DataSource ds){this.ds=Objects.requireNonNull(ds);this.identity=null;}
+    /** Reserva, início e conclusão exigem que o principal verificado seja o do grant. */
+    public JdbcAdmissionStore(DataSource ds,WorkerIdentity identity){
+        this.ds=Objects.requireNonNull(ds);this.identity=Objects.requireNonNull(identity);
+    }
+    /** Consultado fora da transação para não segurar locks durante a rede. Vazio só no modo de laboratório. */
+    private Optional<String> verifiedPrincipal(){
+        if(identity==null)return Optional.empty();
+        String principal;
+        try{principal=identity.verify();}catch(RuntimeException e){throw new Denied();}
+        require(principal!=null);
+        return Optional.of(principal);
+    }
+    private static void samePrincipal(Optional<String> verified,Auth a){
+        require(verified.isEmpty()||verified.get().equals(a.principal()));
+    }
     public static final class Denied extends RuntimeException {public Denied(){super("admissao negada");}}
     private static void require(boolean ok){if(!ok)throw new Denied();}
     private static String id(String s){if(s==null||!s.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,95}"))throw new Denied();return s;}
@@ -33,7 +50,7 @@ public final class JdbcAdmissionStore {
         }
     }
     public record Budget(long limit,long reserved,long spent){}
-    private record Auth(String tenant,UUID grant,String repository,String sha,String workspace,String policy,String budget,Instant expires){}
+    private record Auth(String tenant,UUID grant,String principal,String repository,String sha,String workspace,String policy,String budget,Instant expires){}
     private record Row(UUID operation,UUID grant,String budget,String requestDigest,Status state,Long units,String digest,long seq){}
     record Ticket(String tenant,UUID operation,UUID grant,String requestDigest){}
     private static Result result(Row r){return new Result(r.operation(),r.state(),r.units()==null?UsageStatus.UNKNOWN:UsageStatus.KNOWN,r.units(),r.digest(),r.seq());}
@@ -100,8 +117,8 @@ public final class JdbcAdmissionStore {
         return tx(ds,c->count(c,"select count(*) from ao_grant g join ao_budget b using(tenant,budget_id) where g.token_hash=? and not g.revoked and g.expires>clock_timestamp() and b.reserved_units<b.limit_units-b.spent_units",tokenHash(credential))==1);
     }
     private static Auth auth(Connection c,String credential)throws SQLException{
-        var a=query(c,"select tenant,grant_id,repository,commit_sha,workspace_ref,policy_ref,budget_id,expires from ao_grant where token_hash=? and not revoked and expires>clock_timestamp() for update",
-            r->new Auth(r.getString(1),r.getObject(2,UUID.class),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),instant(r,8)),tokenHash(credential));
+        var a=query(c,"select tenant,grant_id,principal,repository,commit_sha,workspace_ref,policy_ref,budget_id,expires from ao_grant where token_hash=? and not revoked and expires>clock_timestamp() for update",
+            r->new Auth(r.getString(1),r.getObject(2,UUID.class),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getString(8),instant(r,9)),tokenHash(credential));
         require(a.size()==1);return a.getFirst();
     }
     private static void authorizeRequest(Connection c,Auth a,Request r)throws SQLException{
@@ -139,8 +156,9 @@ public final class JdbcAdmissionStore {
     }
     public Result reserve(String credential,Request r){
         Objects.requireNonNull(r);
+        var who=verifiedPrincipal();
         return tx(ds,c->{
-            Auth a=auth(c,credential);authorizeRequest(c,a,r);String hash=fingerprint(r);
+            Auth a=auth(c,credential);samePrincipal(who,a);authorizeRequest(c,a,r);String hash=fingerprint(r);
             var old=row(c,a,r.operationId());
             if(old.isPresent()){require(old.get().requestDigest().equals(hash));return result(old.get());}
             require(count(c,"select count(*) from ao_admission where tenant=? and (operation_id=? or (goal_id=? and task_id=? and attempt_id=?))",a.tenant(),r.operationId(),r.goalId(),r.taskId(),r.attemptId())==0);
@@ -151,8 +169,9 @@ public final class JdbcAdmissionStore {
         });
     }
     Ticket begin(String credential,Request r){
+        var who=verifiedPrincipal();
         return tx(ds,c->{
-            Auth a=auth(c,credential);authorizeRequest(c,a,r);Row row=requiredRow(c,a,r.operationId());
+            Auth a=auth(c,credential);samePrincipal(who,a);authorizeRequest(c,a,r);Row row=requiredRow(c,a,r.operationId());
             require(row.state()==Status.RESERVED&&row.requestDigest().equals(fingerprint(r)));
             require(exec(c,"update ao_admission set state='STARTED' where tenant=? and operation_id=? and state='RESERVED' and deadline>clock_timestamp()",a.tenant(),r.operationId())==1);
             event(c,a.tenant(),r.operationId(),"START_ACK");
@@ -160,8 +179,9 @@ public final class JdbcAdmissionStore {
         });
     }
     Result complete(String credential,Request r,Ticket ticket,String digest){
+        var who=verifiedPrincipal();
         return tx(ds,c->{
-            Auth a=auth(c,credential);authorizeRequest(c,a,r);Row row=requiredRow(c,a,r.operationId());
+            Auth a=auth(c,credential);samePrincipal(who,a);authorizeRequest(c,a,r);Row row=requiredRow(c,a,r.operationId());
             require(a.tenant().equals(ticket.tenant())&&a.grant().equals(ticket.grant())&&r.operationId().equals(ticket.operation())
                 &&row.requestDigest().equals(ticket.requestDigest())&&row.requestDigest().equals(fingerprint(r))&&row.state()==Status.STARTED
                 &&r.inputDigest().equals(digest));
