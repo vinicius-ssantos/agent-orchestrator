@@ -278,6 +278,36 @@ class JdbcAdmissionStoreTest {
         assertThrows(JdbcAdmissionStore.Denied.class,()->executor.start(f.credential(),r,INPUT));
         assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
     }
+    @Test void externalIdentityMustBeTheGrantPrincipal(){
+        var f=fixture("g","r");
+        for(WorkerIdentity denied:List.<WorkerIdentity>of(()->"other",()->null,()->{throw new IllegalStateException("cap unavailable");})){
+            var guarded=new LocalHashExecutor(new JdbcAdmissionStore(ds,denied));
+            assertThrows(JdbcAdmissionStore.Denied.class,()->guarded.reserve(f.credential(),f.request()));
+        }
+        assertEquals(new JdbcAdmissionStore.Budget(1,0,0),store.budget(tenant,budget));
+        var verified=new LocalHashExecutor(new JdbcAdmissionStore(ds,()->"principal"));
+        verified.reserve(f.credential(),f.request());
+        assertEquals(Status.COMPLETED,verified.start(f.credential(),f.request(),INPUT).status());
+    }
+    @Test void identityLostAfterReserveNeverDispatches(){
+        var f=fixture("g","r");var who=new java.util.concurrent.atomic.AtomicReference<>("principal");
+        var calls=new java.util.concurrent.atomic.AtomicInteger();
+        var guarded=new LocalHashExecutor(new JdbcAdmissionStore(ds,who::get),bytes->{calls.incrementAndGet();return Migration.sha256(bytes);});
+        guarded.reserve(f.credential(),f.request());
+        who.set(null);
+        assertThrows(JdbcAdmissionStore.Denied.class,()->guarded.start(f.credential(),f.request(),INPUT));
+        assertEquals(0,calls.get());
+        assertEquals(Status.RESERVED,executor.status(f.credential(),f.request().operationId()).status());
+        assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
+    }
+    @Test void identityLostDuringExecutionDeniesEgressAndRetainsUnknownUsage(){
+        var f=fixture("g","r");var who=new java.util.concurrent.atomic.AtomicReference<>("principal");
+        var guarded=new LocalHashExecutor(new JdbcAdmissionStore(ds,who::get),bytes->{who.set("other");return Migration.sha256(bytes);});
+        guarded.reserve(f.credential(),f.request());
+        var result=guarded.start(f.credential(),f.request(),INPUT);
+        assertEquals(Status.UNKNOWN,result.status());assertNull(result.resultDigest());
+        assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
+    }
     @Test void grantForOneToolNeverDispatchesAnother(){
         var f=fixture("g","r");
         byte[] token=new byte[32];new SecureRandom().nextBytes(token);String other=Base64.getUrlEncoder().withoutPadding().encodeToString(token);
