@@ -10,9 +10,9 @@ revisado de forma independente. Gerar a política automaticamente do próprio
 diff eliminaria a verificação de escopo.
 
 Execute `python3 scripts/evidence_gate.py /caminho/politica.json`. Só aceite
-saída JSON com código zero. Guarde os IDs e tentativas dos quatro workflows e
-cinco jobs junto da revisão. O verificador exige o PR aberto e pronto nas
-duas leituras, a mesma base nos vínculos dos quatro workflows e o SHA
+saída JSON com código zero. Guarde os IDs e tentativas dos cinco workflows e
+seis jobs junto da revisão. O verificador exige o PR aberto e pronto nas
+duas leituras, a mesma base nos vínculos dos cinco workflows e o SHA
 revisado na referência atual de `main`. Recusa vínculos ausentes (inclusive
 se o GitHub já descartou a associação após merge), renomes, remoções, links,
 mais de 100 arquivos ou CI incompleto. Rode `python3 -B -O scripts/test_evidence_gate.py`

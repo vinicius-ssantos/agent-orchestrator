@@ -9,6 +9,7 @@ import sys
 REPO = "vinicius-ssantos/agent-orchestrator"
 BUILD = {"Run bash mvnw -B -ntp clean verify", "Run python3 scripts/check_test_reports.py"}
 REQUIRED = {
+    "cap.yml": {"identidade-cap": {"Identidade contra o broker sintético do CAP (ADR 0012)"}},
     "fundacao.yml": {"java (21)": BUILD, "java (25)": BUILD},
     "planejamento.yml": {"planejamento": {"Validar manifesto e fontes", "Validar OpenSpec",
                                           "Validar gate de evidências sem acesso externo",
