@@ -7,6 +7,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -91,6 +92,26 @@ def exhaust():
     assert os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGKILL, status
     events = dict(line.split() for line in Path("/sys/fs/cgroup/memory.events").read_text().splitlines())
     assert int(events["oom_kill"]) >= 1
+    def throttled():
+        stat = dict(line.split() for line in Path("/sys/fs/cgroup/cpu.stat").read_text().splitlines())
+        return int(stat["nr_throttled"])
+
+    before = throttled()
+    burners = []
+    try:
+        # Quatro processos ocupados disputando uma CPU: o kernel precisa estrangular.
+        for _ in range(4):
+            pid = os.fork()
+            if not pid:
+                while True:
+                    pass
+            burners.append(pid)
+        time.sleep(2)
+    finally:
+        for pid in burners:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+    assert throttled() > before, "limite de CPU não aplicado"
     print("AO_RESOURCE_DENIAL_PASS")
 
 def exercise(blob):

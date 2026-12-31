@@ -35,7 +35,7 @@ A prova usa API simulada e um único arquivo autorizado. Ela não cobre o pod da
 
 ## AO-12 — Estouro de recursos (31/12/2026)
 
-O ensaio passou a tentar estourar os limites, em vez de só ler os valores: processos até `EAGAIN`, escrita além do tmpfs até `ENOSPC` e alocação de 1 GiB em processo filho, encerrado pelo OOM killer (com `--memory-swap` igual à memória). Marcador: `AO_RESOURCE_DENIAL_PASS`. O limite de CPU continua conferido apenas pelo valor configurado.
+O ensaio passou a tentar estourar os limites, em vez de só ler os valores: processos até `EAGAIN`, escrita além do tmpfs até `ENOSPC` e alocação de 1 GiB em processo filho, encerrado pelo OOM killer (com `--memory-swap` igual à memória). Marcador: `AO_RESOURCE_DENIAL_PASS`. Para CPU, quatro processos ocupados precisam aumentar o contador `nr_throttled` do cgroup.
 
 Na máquina de desenvolvimento o Docker usa cgroup v1: as três provas passaram numa cópia temporária sem as leituras de cgroup v2. O ensaio completo vale somente com o resultado do CI no SHA avaliado. O item principal de AO-12 permanece aberto.
 
