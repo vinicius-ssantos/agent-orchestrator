@@ -3,7 +3,7 @@ name: Imagem
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, claude/jolly-cray-3emmph]
 
 permissions:
   contents: read
