@@ -1,0 +1,37 @@
+# ADR 0012 — Identidade do worker pelo CAP, autorização no AO
+
+Estado: proposta. Nada implementado, qualificado ou implantado. AO-11 permanece aberta.
+
+## Contexto
+
+AO-11 pede identidade confiável externa, grants por repositório, SHA, ferramenta e ação, revalidação no despacho e no egress e credencial por workload. Os grants atuais (ADR 0007) são autoridade local de laboratório: o token é provisionado pelo próprio AO e não prova quem é o worker.
+
+O [Credential Authority Platform (CAP)](https://github.com/vinicius-ssantos/credential-authority-platform), lido no commit `2e02c81` sem executar o laboratório, autentica workloads por mTLS e asserção EdDSA vinculada ao certificado e ao corpo da requisição, e autoriza tarefas com negação por padrão, expiração, revogação e orçamento. O CAP declara não estar qualificado. Seu catálogo não tem escrita no GitHub, grant por SHA nem as ferramentas do AO.
+
+## Decisão proposta
+
+O CAP responde quem é o worker. O AO continua sendo a autoridade sobre o que ele pode fazer: repositório, SHA, workspace, ferramenta, orçamento, lease e fencing permanecem nos grants do AO. Uma resposta positiva do CAP nunca amplia um grant.
+
+- Cada worker tem chave e certificado próprios. Não reutilizar credencial de sessão, de operador ou de outro serviço.
+- O grant do AO passa a ficar vinculado à identidade verificada. Sem identidade verificada, expirada, desabilitada ou indisponível: nenhuma reserva nem despacho.
+- A verificação é repetida antes do despacho e do egress. Falha do CAP não aciona caminho alternativo.
+
+## Em aberto
+
+- Como o AO obtém a confirmação de identidade. O CAP não oferece hoje uma operação só de verificação; as opções são uma mudança no CAP ou uma leitura admitida usada como prova, que não cobre escrita.
+- `github.pr` e `claude.ask` seguem com as credenciais atuais.
+- Vínculo entre a tarefa do CAP e o grant do AO, e reconciliação após restore.
+
+## Primeira fatia e aceite
+
+Somente com o laboratório sintético do CAP, sem credencial real nem chamada paga: worker inscrito, desconhecido, desabilitado, com asserção expirada e com certificado de outro worker; CAP indisponível. Nos casos negativos, zero reserva e zero despacho, conferidos no banco.
+
+Isso não fecha AO-11. Faltam autoridade real, prova de ponta a ponta no SHA e a admissão do uso do CAP nesse escopo pelas regras dele.
+
+## Alternativas
+
+Manter somente os grants locais: não atende à identidade externa. Delegar toda a autorização ao CAP: exigiria SHA e ferramentas que o catálogo não tem e duplicaria a autoridade do AO.
+
+## Rollback
+
+Desligar a verificação mantém o AO no modo de laboratório atual, com AO-11 aberta. Não habilitar efeitos externos por essa via.
