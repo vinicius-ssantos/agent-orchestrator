@@ -32,3 +32,9 @@ Os cinco checks passaram no head `1aced7d` do PR #64 e, depois das três integra
 
 A prova usa API simulada e um único arquivo autorizado. Ela não cobre o pod da VPS, servidores MCP reais nem checkout aberto. O item principal de AO-12 permanece aberto.
 
+
+## AO-12 — Estouro de recursos (31/12/2026)
+
+O ensaio passou a tentar estourar os limites, em vez de só ler os valores: processos até `EAGAIN`, escrita além do tmpfs até `ENOSPC` e alocação de 1 GiB em processo filho, encerrado pelo OOM killer (com `--memory-swap` igual à memória). Marcador: `AO_RESOURCE_DENIAL_PASS`. O limite de CPU continua conferido apenas pelo valor configurado.
+
+Na máquina de desenvolvimento o Docker usa cgroup v1: as três provas passaram numa cópia temporária sem as leituras de cgroup v2. O ensaio completo vale somente com o resultado do CI no SHA avaliado. O item principal de AO-12 permanece aberto.
