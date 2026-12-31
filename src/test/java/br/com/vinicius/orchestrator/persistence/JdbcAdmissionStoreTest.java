@@ -315,9 +315,31 @@ class JdbcAdmissionStoreTest {
         var f=fixture("g","r");var who=new java.util.concurrent.atomic.AtomicReference<>("principal");
         var guarded=new LocalHashExecutor(new JdbcAdmissionStore(ds,who::get),bytes->{who.set("other");return Migration.sha256(bytes);});
         guarded.reserve(f.credential(),f.request());
-        var result=guarded.start(f.credential(),f.request(),INPUT);
+        assertThrows(JdbcAdmissionStore.Denied.class,()->guarded.start(f.credential(),f.request(),INPUT));
+        var result=executor.status(f.credential(),f.request().operationId());
         assertEquals(Status.UNKNOWN,result.status());assertNull(result.resultDigest());
         assertEquals(new JdbcAdmissionStore.Budget(1,1,0),store.budget(tenant,budget));
+    }
+    @Test void completedResultNeedsVerifiedIdentityToBeRead(){
+        var f=fixture("g","r");var who=new java.util.concurrent.atomic.AtomicReference<>("principal");
+        var guarded=new LocalHashExecutor(new JdbcAdmissionStore(ds,who::get));
+        guarded.reserve(f.credential(),f.request());guarded.start(f.credential(),f.request(),INPUT);
+        UUID operation=f.request().operationId();
+        who.set("other");
+        assertThrows(JdbcAdmissionStore.Denied.class,()->guarded.status(f.credential(),operation));
+        assertThrows(JdbcAdmissionStore.Denied.class,()->guarded.inspect(f.credential(),operation));
+        assertThrows(JdbcAdmissionStore.Denied.class,()->guarded.events(f.credential(),operation,0));
+        assertThrows(JdbcAdmissionStore.Denied.class,()->guarded.cancel(f.credential(),operation));
+        who.set("principal");
+        assertEquals(Status.COMPLETED,guarded.cancel(f.credential(),operation).status());
+    }
+    @Test void cancelDoesNotDependOnTheIdentityAuthority(){
+        var f=fixture("g","r");var who=new java.util.concurrent.atomic.AtomicReference<>("principal");
+        var guarded=new LocalHashExecutor(new JdbcAdmissionStore(ds,who::get));
+        guarded.reserve(f.credential(),f.request());
+        who.set(null);
+        assertEquals(Status.CANCELLED,guarded.cancel(f.credential(),f.request().operationId()).status());
+        assertEquals(new JdbcAdmissionStore.Budget(1,0,0),store.budget(tenant,budget));
     }
     @Test void grantForOneToolNeverDispatchesAnother(){
         var f=fixture("g","r");
