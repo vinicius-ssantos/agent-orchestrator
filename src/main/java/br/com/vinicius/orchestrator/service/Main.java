@@ -27,7 +27,8 @@ public final class Main {
              plan <objetivo> <budget> <minutos> SIMPLE|OPENSPEC|ADR|OPENSPEC_ADR [objetivo-pai]
              replan <objetivo> <revisão> <sequência> <uuid> CONTRACT_CHANGED|EVIDENCE_REJECTED|NO_PROGRESS <tarefa>
              report <objetivo> <budget> <minutos>   (linhas "nome;AAAA-MM-DD" na entrada padrão)
-             status <objetivo> | export <objetivo> | cancel <objetivo>""";
+             status <objetivo> | export <objetivo> | cancel <objetivo>
+             pause <objetivo> | resume <objetivo> | budget <budget>""";
 
     public static void main(String[] args) throws Exception {
         if(args.length==0){System.err.println(USAGE);System.exit(2);}
@@ -82,6 +83,9 @@ public final class Main {
             case "status"->System.out.println(json.writeValueAsString(wave.status(args[1])));
             case "export"->System.out.println(json.writeValueAsString(wave.export(args[1])));
             case "cancel"->wave.cancel(args[1]);
+            case "pause"->System.out.println(wave.pause(args[1]));
+            case "resume"->System.out.println(wave.resume(args[1]));
+            case "budget"->System.out.println(json.writeValueAsString(wave.budget(args[1])));
             default->{System.err.println(USAGE);System.exit(2);}
         }
     }

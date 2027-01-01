@@ -62,6 +62,21 @@ class WaveServiceTest {
         assertEquals(new JdbcAdmissionStore.Budget(3,0,3),new JdbcAdmissionStore(ds).budget(Wave.TENANT,budget));
         assertFalse(wave.export(goal).toString().contains(cred));
     }
+    @Test void pauseStopsDispatchAndResumeCompletesWithinTheSameBudget(){
+        String budget=name("b"),goal=name("g"),cred=credential();
+        wave.delegate(budget,1,Duration.ofHours(1),cred);
+        wave.submit(goal,budget,Duration.ofMinutes(5),List.of("a"));
+        coordinator().once();
+        assertEquals(GoalState.PAUSED,wave.pause(goal));
+        assertNoDispatch(goal,worker(cred));
+        assertEquals(new JdbcAdmissionStore.Budget(1,0,0),wave.budget(budget));
+        assertEquals(GoalState.ACTIVE,wave.resume(goal));
+        drive(goal,coordinator(),worker(cred));
+        assertEquals(GoalState.COMPLETED,state(goal));
+        assertEquals(new JdbcAdmissionStore.Budget(1,0,1),wave.budget(budget));
+        assertThrows(IllegalStateException.class,()->wave.resume(goal));
+    }
+
     @Test void coordinatorAloneNeverDispatches(){
         String budget=name("b"),goal=name("g");
         wave.delegate(budget,1,Duration.ofHours(1),credential());

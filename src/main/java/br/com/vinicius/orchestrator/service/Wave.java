@@ -137,6 +137,19 @@ public final class Wave {
         var g=goals.admissionFixtureStatus(TENANT,goal);
         goals.requestCancel(TENANT,goal,g.version());
     }
+    /** Suspende novos despachos; o que já foi despachado segue até o fim do lease. Não usa modelo. */
+    public GoalState pause(String goal){
+        var g=goals.admissionFixtureStatus(TENANT,goal);
+        return goals.pause(TENANT,goal,g.version()).state();
+    }
+    /** Retoma um objetivo pausado dentro do prazo. Não cria grant nem orçamento. */
+    public GoalState resume(String goal){
+        var g=goals.admissionFixtureStatus(TENANT,goal);
+        return goals.resume(TENANT,goal,g.version()).state();
+    }
+    public JdbcAdmissionStore.Budget budget(String budget){
+        return admission.budget(TENANT,budget);
+    }
     public Map<String,Object> status(String goal){
         var snapshot=plans.observeAdmission(TENANT,goal);
         return Map.of("goal",goal,"state",snapshot.state(),"tasks",snapshot.tasks(),"plan",snapshot.plan());
