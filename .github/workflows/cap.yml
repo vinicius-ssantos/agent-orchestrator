@@ -28,6 +28,11 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - uses: actions/cache@v4
+        # O cache do setup-java não guarda o Maven baixado pelo wrapper; o Central limita downloads (429).
+        with:
+          path: ~/.m2/wrapper/dists
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
       - name: Identidade contra o broker sintético do CAP (ADR 0012)
         run: python3 -B scripts/cap_identity_lab.py --cap .cap
       - name: Remover banco da execução
