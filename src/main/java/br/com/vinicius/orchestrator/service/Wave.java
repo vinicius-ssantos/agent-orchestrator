@@ -1,5 +1,6 @@
 package br.com.vinicius.orchestrator.service;
 
+import br.com.vinicius.orchestrator.domain.LocalPreflight;
 import br.com.vinicius.orchestrator.domain.Contracts;
 import br.com.vinicius.orchestrator.domain.Contracts.*;
 import br.com.vinicius.orchestrator.domain.DeterministicPlanner;
@@ -33,6 +34,7 @@ public final class Wave {
     private final JdbcPrStore prs;
     private final JdbcClaudeStore asks;
     private final JdbcKnowledgeStore knowledge;
+    private final JdbcToolStore toolStore;
     private String grantPrincipal=PRINCIPAL;
     /** AO-11: principal dos próximos grants, igual ao que a autoridade de identidade comprova. */
     public Wave grantTo(String principal){this.grantPrincipal=Objects.requireNonNull(principal);return this;}
@@ -40,6 +42,7 @@ public final class Wave {
         this.plans=new JdbcPlanStore(ds);
         this.ledger=new UsageLedger(ds);
         this.knowledge=new JdbcKnowledgeStore(ds);
+        this.toolStore=new JdbcToolStore(ds);
         this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);this.reports=new JdbcReportStore(ds);this.prs=new JdbcPrStore(ds);this.asks=new JdbcClaudeStore(ds);
     }
     static final String PR_TASK="github.pr", CLAUDE_TASK="claude.ask";
@@ -133,6 +136,12 @@ public final class Wave {
         return knowledge.remember(TENANT,request.requestId(),request.source(),request.units())
             ?Optional.empty():Optional.of(AnalysisAdmission.Refusal.DUPLICATE);
     }
+    /** AO-31: catálogo de ferramentas. Admitir não concede grant nem executa a ferramenta. */
+    public boolean admitTool(String name,String schemaDigest){return toolStore.admit(TENANT,name,schemaDigest);}
+    public void revokeTool(String name){toolStore.revoke(TENANT,name);}
+    public Optional<br.com.vinicius.orchestrator.domain.ToolCatalog.Refusal> checkTool(String name,String schemaDigest){
+        return toolStore.check(TENANT,name,schemaDigest);
+    }
     /** AO-30: candidatas a partir das evidências. A promoção é do KE. */
     public List<Experience> experience(String goal){
         goals.admissionFixtureStatus(TENANT,goal);
@@ -157,6 +166,21 @@ public final class Wave {
         }
         return Integration.blockers(new Integration.Request(text(n.get("expectedHead")),text(n.get("actualHead")),
             bool(n.get("baseCurrent")),required,checks,bool(n.get("reviewed")),false));
+    }
+    /** AO-19: pedido de preflight de modelo local. Só compara os números informados; não mede nem executa. */
+    public static Set<LocalPreflight.Refusal> localPreflight(String json){
+        var n=strict(json,Set.of("model","host","requiredLevel"));
+        var model=n.get("model");fields(model,Set.of("digest","ramBytes","vramBytes","qualifiedLevel"));
+        var host=n.get("host");fields(host,Set.of("installedDigest","freeRamBytes","freeVramBytes"));
+        return LocalPreflight.check(
+            new LocalPreflight.Model(text(model.get("digest")),count(model.get("ramBytes")),count(model.get("vramBytes")),
+                Math.toIntExact(count(model.get("qualifiedLevel")))),
+            new LocalPreflight.Host(text(host.get("installedDigest")),count(host.get("freeRamBytes")),count(host.get("freeVramBytes"))),
+            Math.toIntExact(count(n.get("requiredLevel"))));
+    }
+    private static long count(JsonNode n){
+        if(!n.isIntegralNumber()||!n.canConvertToLong()||n.asLong()<0)throw new IllegalArgumentException("pedido inválido");
+        return n.asLong();
     }
     /** AO-29: formato do pedido vindo do KE. */
     public static AnalysisAdmission.Request analysisRequest(String json){
