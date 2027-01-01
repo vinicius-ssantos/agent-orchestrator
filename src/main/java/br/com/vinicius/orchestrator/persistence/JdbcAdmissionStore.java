@@ -87,8 +87,8 @@ public final class JdbcAdmissionStore {
     /** Escopo do objetivo em uma única leitura. A autorização transacional continua obrigatória. */
     public Optional<String> eligibleRepository(String tenant,String goal,String credential,Capability capability){
         if(credential==null||!credential.matches("[A-Za-z0-9_-]{43,128}"))return Optional.empty();
-        return tx(ds,c->query(c,"""
-            select gr.repository from ao_grant gr
+        var eligible=tx(ds,c->query(c,"""
+            select gr.repository,gr.principal from ao_grant gr
             join ao_budget b using(tenant,budget_id)
             join ao_goal g on g.tenant=gr.tenant and g.goal_id=?
             where gr.tenant=? and gr.token_hash=? and gr.tool=? and not gr.revoked
@@ -99,8 +99,12 @@ public final class JdbcAdmissionStore {
             and exists(select 1 from ao_task t where t.tenant=g.tenant and t.goal_id=g.goal_id
                 and t.repository=gr.repository and t.commit_sha=gr.commit_sha
                 and t.resource_key=gr.repository||':'||gr.workspace_ref)
-            """,r->r.getString(1),id(goal),id(tenant),tokenHash(credential),capability.tool(),
+            """,r->new String[]{r.getString(1),r.getString(2)},id(goal),id(tenant),tokenHash(credential),capability.tool(),
             capability.action().name()).stream().findFirst());
+        if(eligible.isEmpty())return Optional.empty();
+        // Identidade errada ou indisponível: zero claim, para não gastar tentativas da tarefa.
+        var who=verifiedPrincipal();
+        return who.isEmpty()||who.get().equals(eligible.get()[1])?Optional.of(eligible.get()[0]):Optional.empty();
     }
 
     /** Só o grant original pode continuar uma sessão concluída. Não retorna o texto anterior. */

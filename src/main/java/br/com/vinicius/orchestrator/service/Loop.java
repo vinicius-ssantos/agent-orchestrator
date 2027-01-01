@@ -18,10 +18,11 @@ import java.util.concurrent.atomic.LongAdder;
 final class Loop {
     private final DataSource ds;
     private JdbcGoalStore goals;
-    private final JdbcAdmissionStore admission;
+    private JdbcAdmissionStore admission;
     private FixtureCoordinator coordinator;
     private final Duration stepDelay;
-    private final LocalHashExecutor executor;
+    private LocalHashExecutor executor;
+    private final GitHubPr github;
     private final JdbcReportStore reports;
     private final JdbcPrStore prs;
     private final Capability capability;
@@ -49,6 +50,7 @@ final class Loop {
     }
     private Loop(DataSource ds,String worker,String credential,Duration stepDelay,GitHubPr github,KeContext ke,ClaudeClient claude){
         this.ds=ds;
+        this.github=github;
         this.ke=ke;
         this.claude=claude;
         this.asks=new JdbcClaudeStore(ds);
@@ -58,11 +60,20 @@ final class Loop {
         this.admission=new JdbcAdmissionStore(ds);
         this.reports=new JdbcReportStore(ds);
         this.stepDelay=stepDelay;
-        var executor=claude!=null?new LocalHashExecutor(admission,this::answer)
-            :github==null?new LocalHashExecutor(admission):new LocalHashExecutor(admission,bytes->open(github,bytes));
-        this.executor=executor;
+        this.executor=executor();
         this.coordinator=new FixtureCoordinator(goals,executor,()->pause(this.stepDelay));
         this.worker=worker;this.credential=credential;
+    }
+    private LocalHashExecutor executor(){
+        return claude!=null?new LocalHashExecutor(admission,this::answer)
+            :github==null?new LocalHashExecutor(admission):new LocalHashExecutor(admission,bytes->open(github,bytes));
+    }
+    /** AO-11: com identidade externa, só o principal verificado usa o grant (ADR 0012). */
+    Loop identity(WorkerIdentity identity){
+        admission=new JdbcAdmissionStore(ds,identity);
+        executor=executor();
+        coordinator=new FixtureCoordinator(goals,executor,()->pause(stepDelay));
+        return this;
     }
     /** AO-35: teto de execuções simultâneas no tenant. */
     Loop limit(int maxRunning){

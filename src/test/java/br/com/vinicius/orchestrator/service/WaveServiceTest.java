@@ -120,6 +120,20 @@ class WaveServiceTest {
         assertThrows(IllegalArgumentException.class,()->Wave.integrationBlockers(state.replace("\"reviewed\":true","\"reviewed\":true,\"authorityGranted\":true")));
     }
 
+    @Test void externalIdentityGatesTheWorkerBeforeAnyClaim(){
+        String budget=name("b"),goal=name("g"),cred=credential();
+        wave.grantTo("agent-a").delegate(budget,1,Duration.ofHours(1),cred);
+        wave.submit(goal,budget,Duration.ofMinutes(5),List.of("a"));
+        assertNoDispatch(goal,worker(cred).identity(()->"agent-b"));
+        assertNoDispatch(goal,worker(cred).identity(()->{throw new IllegalStateException("indisponível");}));
+        drive(goal,coordinator(),worker(cred).identity(()->"agent-a"));
+        assertEquals(GoalState.COMPLETED,state(goal));
+    }
+    @Test void partialCapConfigurationNeverFallsBackToLaboratoryMode(){
+        assertTrue(CapIdentity.fromEnv(Map.of()).isEmpty());
+        assertThrows(IllegalStateException.class,()->CapIdentity.fromEnv(Map.of("AO_CAP_URL","https://cap")));
+    }
+
     @Test void coordinatorAloneNeverDispatches(){
         String budget=name("b"),goal=name("g");
         wave.delegate(budget,1,Duration.ofHours(1),credential());

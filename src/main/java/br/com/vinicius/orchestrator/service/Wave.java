@@ -33,6 +33,9 @@ public final class Wave {
     private final JdbcPrStore prs;
     private final JdbcClaudeStore asks;
     private final JdbcKnowledgeStore knowledge;
+    private String grantPrincipal=PRINCIPAL;
+    /** AO-11: principal dos próximos grants, igual ao que a autoridade de identidade comprova. */
+    public Wave grantTo(String principal){this.grantPrincipal=Objects.requireNonNull(principal);return this;}
     public Wave(DataSource ds){
         this.plans=new JdbcPlanStore(ds);
         this.ledger=new UsageLedger(ds);
@@ -63,7 +66,7 @@ public final class Wave {
         if(ttl.isNegative()||ttl.isZero()||ttl.compareTo(Duration.ofDays(7))>0)throw new IllegalArgumentException("ttl ate 7 dias");
         admission.createBudget(TENANT,budget,units);
         UUID grant=UUID.randomUUID();
-        admission.provisionGrant(new JdbcAdmissionStore.Grant(TENANT,grant,PRINCIPAL,source,WORKSPACE,POLICY,budget,Instant.now().plus(ttl)),credential,tool);
+        admission.provisionGrant(new JdbcAdmissionStore.Grant(TENANT,grant,grantPrincipal,source,WORKSPACE,POLICY,budget,Instant.now().plus(ttl)),credential,tool);
         return grant;
     }
     /** Autoriza perguntas ao Claude pela assinatura; cada pergunta consome uma unidade. */

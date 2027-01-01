@@ -29,10 +29,10 @@ Isso não fecha AO-11. Faltam autoridade real, prova de ponta a ponta no SHA e a
 
 ## O que ainda impede qualificar o AO-11
 
-- **Autoridade real:** só existe o laboratório sintético. Nenhum processo do serviço configura `CapIdentity`, e não há inscrição, rotação nem guarda de chave de um worker real.
+- **Autoridade real:** só existe o laboratório sintético. O worker configura `CapIdentity` pelas variáveis `AO_CAP_*` desde 01/01/2027, sem prova contra uma instância real; não há inscrição, rotação nem guarda de chave de um worker real.
 - **Prova de identidade:** `identity.verify` comprova o worker no momento da chamada; não autoriza a escrita que vem depois. A operação está na `main` do CAP; não houve revisão independente registrada aqui.
 - **Custo no CAP:** o log de auditoria é lido inteiro a cada requisição e não é rotacionado; verificações frequentes deixam o broker mais lento. Não medido.
-- **Alcance:** só o `ExecutorPort` sintético passa pela verificação. `github.pr` e `claude.ask` não a usam.
+- **Alcance:** com a configuração presente, o worker exige a verificação nas três ferramentas (`fixture.hash`, `github.pr`, `claude.ask`), todas pelo mesmo `ExecutorPort`. Comandos do operador não são verificados.
 - **Leitura e cancelamento:** consultar, inspecionar e listar eventos passaram a exigir identidade verificada, uma requisição ao CAP por chamada. Cancelar trabalho não concluído continua só com a credencial do grant, de propósito: reduz o efeito e precisa funcionar com o CAP fora do ar.
 - **Vínculo:** a tarefa do CAP é fixa na configuração, sem relação com cada grant, e não há reconciliação após restore.
 - **Motivo da recusa:** o chamador recebe a mesma negação para qualquer falha. O log do processo distingue recusa do CAP (com o status HTTP) de indisponibilidade; não há registro durável no journal.

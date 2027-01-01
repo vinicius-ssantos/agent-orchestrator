@@ -44,6 +44,8 @@ public final class Main {
         ds.setURL(required(env,"AO_DB_URL"));ds.setUser(required(env,"AO_DB_USER"));
         ds.setPassword(required(env,"AO_DB_PASSWORD"));ds.setConnectTimeout(5);ds.setSocketTimeout(20);
         var wave=new Wave(ds);
+        var cap=CapIdentity.fromEnv(env);
+        cap.ifPresent(c->wave.grantTo(c.subject()));
         var json=new ObjectMapper();
         switch(args[0]){
             case "migrate"->Migration.apply(ds);
@@ -53,13 +55,13 @@ public final class Main {
                 if(delay<0||delay>120_000)throw new IllegalArgumentException("AO_STEP_DELAY_MS 0..120000");
                 var claudeUrl=env.get("AO_CLAUDE_URL");
                 if(claudeUrl!=null&&!claudeUrl.isBlank()){
-                    serve(Loop.forClaude(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),new ClaudeClient(claudeUrl)).limit(maxRunning(env)),env,wave);
+                    serve(identified(Loop.forClaude(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),new ClaudeClient(claudeUrl)).limit(maxRunning(env)),cap),env,wave);
                     return;
                 }
                 var token=env.get("AO_GITHUB_TOKEN");
                 var github=token==null||token.isBlank()?null
                     :new GitHubPr(env.getOrDefault("AO_GITHUB_API","https://api.github.com"),token,env.get("AO_GITHUB_PROXY"));
-                serve(new Loop(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),github,github==null?null:KeContext.fromEnv(env)).limit(maxRunning(env)),env,wave);
+                serve(identified(new Loop(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),github,github==null?null:KeContext.fromEnv(env)).limit(maxRunning(env)),cap),env,wave);
             }
             case "delegate"->System.out.println(wave.delegate(args[1],Long.parseLong(args[2]),
                 Duration.ofHours(Long.parseLong(args[3])),required(env,"AO_GRANT_CREDENTIAL")));
@@ -116,6 +118,9 @@ public final class Main {
         var v=env.get(name);
         if(v==null||v.isBlank())throw new IllegalStateException("variavel ausente: "+name);
         return v;
+    }
+    private static Loop identified(Loop loop,Optional<CapIdentity.Settings> cap){
+        return cap.map(c->loop.identity(new CapIdentity(c))).orElse(loop);
     }
     private static int maxRunning(Map<String,String> env){
         return Integer.parseInt(env.getOrDefault("AO_MAX_RUNNING","0"));
