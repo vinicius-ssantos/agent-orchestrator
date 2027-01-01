@@ -61,6 +61,12 @@ java -jar agent-orchestrator.jar integration < estado.json
 
 Nenhum desses comandos chama modelo, KE ou GitHub. `propose` aceita só `{"tasks":[{"id":"a","dependencies":[]}]}` e cria um objetivo de `fixture.hash`, que ainda exige grant. `analyze` aceita `requestId`, `chain`, `repository`, `commitSha`, `capabilities`, `deadline` e `units`; admitir não reserva orçamento nem executa análise. `integration` aceita `expectedHead`, `actualHead`, `baseCurrent`, `requiredChecks`, `checks` (`name`, `sha`, `success`) e `reviewed`; responde os impedimentos e sempre inclui `AUTHORITY_DENIED`, porque o serviço não tem Git Authority. A migração V9 é aditiva, com o mesmo cuidado de rollback da V8.
 
+## Identidade externa do worker (AO-11)
+
+Defina no worker e no shell que executa `delegate*`: `AO_CAP_URL`, `AO_CAP_CA`, `AO_CAP_CERT`, `AO_CAP_TLS_KEY`, `AO_CAP_SIGNING_KEY`, `AO_CAP_ISSUER`, `AO_CAP_SUBJECT`, `AO_CAP_AUDIENCE` e `AO_CAP_TASK`. As quatro primeiras depois da URL são caminhos de arquivo; as chaves são PKCS#8 sem senha e devem ter leitura restrita ao usuário do serviço. Sem nenhuma delas o serviço fica no modo de laboratório; com só parte delas, não inicia.
+
+No CAP, o worker precisa estar inscrito com o mesmo `subject`, e a tarefa precisa listar `identity.verify`. O grant do AO passa a ser emitido para esse `subject`; grants anteriores, emitidos para `operator`, deixam de valer no worker identificado. Falha ou recusa do CAP resulta em zero claim, e o motivo aparece no log. Cada passada do worker consulta o CAP, o que faz o log de auditoria dele crescer.
+
 ## Planejamento local da AO-22
 
 Com a migração V7 aplicada, use `plan` para criar um objetivo de leitura a partir de SIMPLE, OPENSPEC, ADR ou OPENSPEC_ADR. Um último argumento opcional identifica o objetivo pai. Para exercitar o replanejamento, mantenha somente o coordenador ativo até registrar a revisão. O exemplo usa um orçamento de laboratório já delegado com pelo menos sete unidades disponíveis.

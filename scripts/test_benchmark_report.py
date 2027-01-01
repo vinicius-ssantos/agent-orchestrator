@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from benchmark_report import load, summarize
+from benchmark_report import load, registered, summarize
 
 
 def line(variant, task, success, cost, tokens=10):
@@ -19,6 +19,14 @@ class BenchmarkReportTest(unittest.TestCase):
         self.assertIsNone(report["B"]["cost_per_success"])
         self.assertIsNone(report["B"]["median_tokens"])
         self.assertFalse(report["B"]["paired"])
+
+    def test_only_the_preregistered_set_counts(self):
+        plan = {"baseline": "A", "variants": ["A"], "tasks": ["t1"], "model": "m", "limits": {}}
+        runs = load([line("A", "t1", True, 1)])
+        self.assertEqual(len(registered(runs, plan)), 64)
+        for other in (runs + runs, [], load([line("A", "t2", True, 1)])):
+            with self.assertRaises(ValueError):
+                registered(other, plan)
 
     def test_invalid_input_is_refused(self):
         for bad in ['{"variant":"A"}', line("A", "t", True, -1)]:

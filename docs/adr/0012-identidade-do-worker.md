@@ -29,10 +29,10 @@ Isso não fecha AO-11. Faltam autoridade real, prova de ponta a ponta no SHA e a
 
 ## O que ainda impede qualificar o AO-11
 
-- **Autoridade real:** só existe o laboratório sintético. Nenhum processo do serviço configura `CapIdentity`, e não há inscrição, rotação nem guarda de chave de um worker real.
+- **Autoridade real:** só existe o laboratório sintético. O worker configura `CapIdentity` pelas variáveis `AO_CAP_*` desde 01/01/2027, sem prova contra uma instância real; não há inscrição, rotação nem guarda de chave de um worker real.
 - **Prova de identidade:** `identity.verify` comprova o worker no momento da chamada; não autoriza a escrita que vem depois. A operação está na `main` do CAP; não houve revisão independente registrada aqui.
 - **Custo no CAP:** o log de auditoria é lido inteiro a cada requisição e não é rotacionado; verificações frequentes deixam o broker mais lento. Não medido.
-- **Alcance:** só o `ExecutorPort` sintético passa pela verificação. `github.pr` e `claude.ask` não a usam.
+- **Alcance:** com a configuração presente, o worker exige a verificação nas três ferramentas (`fixture.hash`, `github.pr`, `claude.ask`), todas pelo mesmo `ExecutorPort`. Comandos do operador não são verificados.
 - **Leitura e cancelamento:** consultar, inspecionar e listar eventos passaram a exigir identidade verificada, uma requisição ao CAP por chamada. Cancelar trabalho não concluído continua só com a credencial do grant, de propósito: reduz o efeito e precisa funcionar com o CAP fora do ar.
 - **Vínculo:** a tarefa do CAP é fixa na configuração, sem relação com cada grant, e não há reconciliação após restore.
 - **Motivo da recusa:** o chamador recebe a mesma negação para qualquer falha. O log do processo distingue recusa do CAP (com o status HTTP) de indisponibilidade; não há registro durável no journal.
@@ -63,3 +63,11 @@ Limites: a imagem do laboratório depende dos pacotes publicados pelo Alpine no 
 `CapIdentity` passou a usar `identity.verify` (credential-authority-platform#145), implementada no commit `7061375` do CAP. A operação exige uma tarefa que a liste, consome a asserção e não consome orçamento. Com isso, a seção anterior sobre a leitura de metadados é histórica.
 
 O dono integrou a operação pelo credential-authority-platform#146; o `cap.yml` fixa o commit `6b79c74` da `main` do CAP.
+
+## Adiado: identidade numa instância persistente (01/01/2027)
+
+Acordado com a sessão do CAP: não criar agora o comando que concede `identity.verify` na instância persistente. O laboratório sintético já exercita o adaptador (inscrito, desabilitado, recusado e indisponível). O que ele não prova é um worker do AO contra uma instância persistente.
+
+Antes disso, o CAP precisa de uma regra, integrada pelo dono, que diga quem pode portar uma identidade, para qual workload e como é revogada. Hoje `docs/security/local-real-secrets.md` do CAP impede exportar a identidade remota na instância com segredos reais. O comando deve ser desenhado junto com essa regra.
+
+Quando for retomado: `cap.py remote export` gera um único JSON (`ca`, `cert`, `tls_key`, `signing_key`, sem emissor, sujeito, audiência ou tarefa), e o AO lê arquivos PEM separados. O AO-11 continua aberto.

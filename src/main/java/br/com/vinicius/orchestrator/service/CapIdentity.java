@@ -23,6 +23,18 @@ public final class CapIdentity implements WorkerIdentity {
     public record Settings(URI broker,Path ca,Path certificate,Path tlsKey,Path signingKey,
                            String issuer,String subject,String audience,String task) {}
 
+    private static final List<String> VARIABLES=List.of("AO_CAP_URL","AO_CAP_CA","AO_CAP_CERT","AO_CAP_TLS_KEY",
+        "AO_CAP_SIGNING_KEY","AO_CAP_ISSUER","AO_CAP_SUBJECT","AO_CAP_AUDIENCE","AO_CAP_TASK");
+    /** Nenhuma variável: modo de laboratório. Configuração pela metade é erro, nunca desliga a verificação. */
+    public static Optional<Settings> fromEnv(Map<String,String> env){
+        var missing=VARIABLES.stream().filter(n->env.getOrDefault(n,"").isBlank()).toList();
+        if(missing.size()==VARIABLES.size())return Optional.empty();
+        if(!missing.isEmpty())throw new IllegalStateException("configuração do CAP incompleta: "+String.join(",",missing));
+        return Optional.of(new Settings(URI.create(env.get("AO_CAP_URL")),Path.of(env.get("AO_CAP_CA")),
+            Path.of(env.get("AO_CAP_CERT")),Path.of(env.get("AO_CAP_TLS_KEY")),Path.of(env.get("AO_CAP_SIGNING_KEY")),
+            env.get("AO_CAP_ISSUER"),env.get("AO_CAP_SUBJECT"),env.get("AO_CAP_AUDIENCE"),env.get("AO_CAP_TASK")));
+    }
+
     private static final ObjectMapper JSON=new ObjectMapper();
     private static final Base64.Encoder B64=Base64.getUrlEncoder().withoutPadding();
     private final Settings settings;

@@ -7,11 +7,11 @@ PREFIX = "br.com.vinicius.orchestrator."
 MINIMUM = {
     "domain.ArchitectureTest": 2, "domain.ContractTest": 5, "domain.DagTest": 2, "domain.EconomicRouterTest": 7,
     "domain.TaskLifecycleTest": 4, "persistence.JdbcGoalStoreTest": 15,
-    "persistence.JdbcAdmissionStoreTest": 29, "service.WaveServiceTest": 19,
+    "persistence.JdbcAdmissionStoreTest": 29, "service.WaveServiceTest": 21,
     "service.PrServiceTest": 7, "service.ClaudeServiceTest": 5,
     "domain.DeterministicPlannerTest": 7, "persistence.JdbcPlanStoreTest": 11,
     "service.ClaudeClientTest": 3, "service.KeContextTest": 5, "service.AdvisorUsageTest": 1,
-    "domain.GovernanceRulesTest": 4, "service.PlanProposalTest": 2,
+    "domain.GovernanceRulesTest": 6, "service.WorkspaceTest": 2, "service.PlanProposalTest": 2,
 }
 
 
