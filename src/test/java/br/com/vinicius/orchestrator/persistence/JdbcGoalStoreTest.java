@@ -52,6 +52,16 @@ class JdbcGoalStoreTest {
         init(s,"g2",t("a","r2",1));admit(s,"g2","a");
         assertTrue(claim(s,"g2",LONG).fence()>old.fence()+1000);
     }
+    @Test void goalsWithoutRecentExecutionComeFirst(){
+        var s=store();var g1=goal("g1");var g2=goal("g2");
+        for(var g:List.of(g1,g2)){
+            s.submitAdmissionFixture(tenant,g,new Plan(1,g.goalId(),1,List.of(t("a","r-"+g.goalId(),2))),Map.of("a","a".repeat(64)));
+            s.activate(tenant,g.goalId(),0);admit(s,g.goalId(),"a");
+        }
+        assertEquals(List.of("g1","g2"),s.openGoals(tenant));
+        claim(s,"g1",LONG);
+        assertEquals(List.of("g2","g1"),s.openGoals(tenant));
+    }
     @Test void restartScopeDagAndReplay(){
         var s=store();var g=goal("g");var p=new Plan(1,"g",1,List.of(t("a","r1",2),t("b","r2",2,"a")));
         var submitted=s.submitFixture(tenant,g,p);

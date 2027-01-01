@@ -416,7 +416,13 @@ public final class JdbcGoalStore {
     }
     /** Objetivos admitidos ainda não terminais; entrada do laço do serviço. */
     public List<String> openGoals(String tenant){
-        return tx(ds,c->query(c,"select goal_id from ao_goal where tenant=? and execution_mode='ADMISSION_FIXTURE' and state not in ('COMPLETED','CANCELLED','FAILED') order by deadline,goal_id limit 256",r->r.getString(1),id(tenant)));
+        return tx(ds,c->query(c,// AO-35: atende primeiro quem está há mais tempo sem execução; o prazo só desempata.
+            """
+            select g.goal_id from ao_goal g where g.tenant=? and g.execution_mode='ADMISSION_FIXTURE'
+              and g.state not in ('COMPLETED','CANCELLED','FAILED')
+            order by (select coalesce(max(a.fence),0) from ao_attempt a where a.tenant=g.tenant and a.goal_id=g.goal_id),
+                     g.deadline,g.goal_id limit 256
+            """,r->r.getString(1),id(tenant)));
     }
     public record Evidence(String taskId,UUID attemptId,String digest,String verifier){}
     public List<Evidence> evidence(String tenant,String goal){

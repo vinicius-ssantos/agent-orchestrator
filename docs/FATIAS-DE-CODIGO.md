@@ -12,9 +12,9 @@ Nenhuma destas issues é encerrada por este registro. Provas de laboratório, se
 | AO-29 | barreira de recursão, prazo, repetição e escrita (`AnalysisAdmission`) | não: regra; repetição só na memória do processo | contrato KE, persistência |
 | AO-30 | experiência candidata e invalidação (`Experience`) | não: regra | KE para promover, comparação com sessão |
 | AO-32 | condições de integração no SHA esperado (`Integration`) | não: regra, não faz merge | Git Authority, PR real de sandbox |
-| AO-33 | linha de roadmap a partir de um GO | `closure_gate.py --status-line` | escrita do roadmap e fechamento de issue |
+| AO-33 | linha de roadmap a partir de um GO, acrescentada uma vez | `closure_gate.py --status-line` e `--roadmap` | fechamento de issue |
 | AO-34 | renovação de fencing após restore | `recover` | falhas com SDK real |
-| AO-35 | teto de execuções por tenant | `AO_MAX_RUNNING` | fairness medida, carga real, ganho |
+| AO-35 | teto de execuções por tenant; primeiro quem está há mais tempo sem execução | `AO_MAX_RUNNING`; ordem do loop | fairness medida, carga real, ganho |
 | AO-36 | agregador de execuções pareadas | `benchmark_report.py` | pré-registro e execuções |
 | AO-37 | visão geral e métricas agregadas | `overview`, `/metrics` | painel visual, consumo por tarefa |
 | AO-38 | SBOM CycloneDX no CI | artefato `sbom` | licenças revisadas, matriz de versões, release |
