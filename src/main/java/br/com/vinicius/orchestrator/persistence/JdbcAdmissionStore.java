@@ -29,7 +29,12 @@ public final class JdbcAdmissionStore {
     private Optional<String> verifiedPrincipal(){
         if(identity==null)return Optional.empty();
         String principal;
-        try{principal=identity.verify();}catch(RuntimeException e){throw new Denied();}
+        try{principal=identity.verify();}catch(RuntimeException e){
+            // O chamador recebe a mesma negação; o motivo fica só no log do processo.
+            System.getLogger(JdbcAdmissionStore.class.getName()).log(System.Logger.Level.WARNING,
+                "identidade não verificada: {0}",e.getMessage());
+            throw new Denied();
+        }
         require(principal!=null);
         return Optional.of(principal);
     }

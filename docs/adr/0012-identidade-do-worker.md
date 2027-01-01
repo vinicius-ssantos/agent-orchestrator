@@ -35,7 +35,7 @@ Isso não fecha AO-11. Faltam autoridade real, prova de ponta a ponta no SHA e a
 - **Alcance:** só o `ExecutorPort` sintético passa pela verificação. `github.pr` e `claude.ask` não a usam.
 - **Leitura e cancelamento:** consultar, inspecionar e listar eventos passaram a exigir identidade verificada, o que consome mais orçamento no CAP. Cancelar trabalho não concluído continua só com a credencial do grant, de propósito: reduz o efeito e precisa funcionar com o CAP fora do ar.
 - **Vínculo:** a tarefa do CAP é fixa na configuração, sem relação com cada grant, e não há reconciliação após restore.
-- **Motivo da recusa:** o AO devolve a mesma negação para qualquer falha e não registra se foi o CAP que recusou ou se ele estava indisponível.
+- **Motivo da recusa:** o chamador recebe a mesma negação para qualquer falha. O log do processo distingue recusa do CAP (com o status HTTP) de indisponibilidade; não há registro durável no journal.
 
 ## Alternativas
 

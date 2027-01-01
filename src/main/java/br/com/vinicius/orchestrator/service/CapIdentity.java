@@ -45,15 +45,15 @@ public final class CapIdentity implements WorkerIdentity {
             try(var client=HttpClient.newBuilder().sslContext(tls(certificate)).connectTimeout(Duration.ofSeconds(5))
                     .proxy(HttpClient.Builder.NO_PROXY).followRedirects(HttpClient.Redirect.NEVER).build()){
                 int status=client.send(request,HttpResponse.BodyHandlers.discarding()).statusCode();
-                if(status!=200)throw new IllegalStateException("identidade não comprovada: "+status);
+                if(status!=200)throw new IllegalStateException("CAP recusou a identidade: HTTP "+status);
             }
             return settings.subject();
         }catch(InterruptedException e){
             Thread.currentThread().interrupt();
             throw new IllegalStateException("identidade não comprovada");
         }catch(java.io.IOException|GeneralSecurityException e){
-            // Sem a causa: ela pode citar caminhos de chave.
-            throw new IllegalStateException("identidade não comprovada");
+            // Sem a mensagem da causa: ela pode citar caminhos de chave.
+            throw new IllegalStateException("CAP indisponível ou credencial ilegível: "+e.getClass().getSimpleName());
         }
     }
 

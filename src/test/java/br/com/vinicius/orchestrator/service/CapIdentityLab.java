@@ -45,14 +45,21 @@ class CapIdentityLab {
                 run(ds,new CapIdentity(enrolled(),Clock.offset(Clock.systemUTC(),Duration.ofMinutes(-5))),false);
                 // Identidade válida, mas não é o principal do grant.
                 run(ds,new CapIdentity(settings("agent-b","agent-b","agent-b","task-beta")),false);
+                refusedWith("HTTP 4",settings("rogue","rogue","rogue","task-read"));
                 assertEquals("agent-b",new CapIdentity(settings("agent-b","agent-b","agent-b","task-beta")).verify());
             }else{
                 // disabled ou unavailable
                 run(ds,new CapIdentity(enrolled()),false);
+                refusedWith(phase.equals("disabled")?"HTTP 4":"indisponível",enrolled());
             }
         }
     }
 
+    /** O log precisa distinguir recusa do CAP de falta de resposta. */
+    private static void refusedWith(String reason,CapIdentity.Settings settings){
+        var error=assertThrows(IllegalStateException.class,()->new CapIdentity(settings).verify());
+        assertTrue(error.getMessage().contains(reason),error.getMessage());
+    }
     /** Grant do principal agent-a; confere no banco que a recusa não reserva nem despacha. */
     private void run(javax.sql.DataSource ds,CapIdentity identity,boolean admitted){
         String tenant="t-"+UUID.randomUUID(),budget="b-"+UUID.randomUUID(),id="g";
