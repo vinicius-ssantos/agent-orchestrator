@@ -72,6 +72,9 @@ class ClaudeServiceTest {
         assertNull(snapshot.subscriptionOutputTokens());
         assertEquals(UsageLedger.Channel.SUBSCRIPTION,snapshot.attempts().getFirst().channel());
         assertEquals(snapshot,new UsageLedger(ds).read(Wave.TENANT,first));
+        var calls=new UsageLedger(ds).goalCalls(Wave.TENANT,first);
+        assertEquals(1,calls.size());
+        assertEquals(new UsageLedger.Calls(1,7L,null),calls.getFirst().calls());
         wave.ask(second,budget,Duration.ofMinutes(5),"pergunta dois",first);
         drive(second,worker(cred));
         assertFalse(asked.get(0).contains("session_id"));

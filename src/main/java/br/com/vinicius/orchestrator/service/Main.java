@@ -30,6 +30,11 @@ public final class Main {
              status <objetivo> | export <objetivo> | cancel <objetivo>
              pause <objetivo> | resume <objetivo> | budget <budget>
              overview | route <budget>
+             propose <objetivo> <budget> <minutos>   (proposta de plano em JSON na entrada padrão)
+             review <objetivo> LOW|HIGH <revisor> <achados> <correções>
+             analyze <budget>   (pedido em JSON na entrada padrão)
+             experience <objetivo> | invalidate <dono/repo> <sha-atual> [revogado]
+             integration   (estado do PR em JSON na entrada padrão)
              recover <salto-de-fence>   (só depois de restaurar backup, com os workers parados)""";
 
     public static void main(String[] args) throws Exception {
@@ -85,6 +90,16 @@ public final class Main {
             case "status"->System.out.println(json.writeValueAsString(wave.status(args[1])));
             case "export"->System.out.println(json.writeValueAsString(wave.export(args[1])));
             case "cancel"->wave.cancel(args[1]);
+            case "propose"->wave.propose(args[1],args[2],Duration.ofMinutes(Long.parseLong(args[3])),input());
+            case "review"->System.out.println(json.writeValueAsString(wave.review(args[1],
+                br.com.vinicius.orchestrator.domain.ReviewPolicy.Risk.valueOf(args[2]),args[3],Integer.parseInt(args[4]),Integer.parseInt(args[5]))));
+            case "analyze"->System.out.println(wave.analyze(args[1],Wave.analysisRequest(input())).map(Enum::name).orElse("ADMITTED"));
+            case "experience"->System.out.println(json.writeValueAsString(wave.experience(args[1])));
+            case "invalidate"->{
+                if(args.length!=3&&!(args.length==4&&args[3].equals("revogado")))throw new IllegalArgumentException(USAGE);
+                System.out.println(wave.invalidateExperience(args[1],args[2],args.length==4));
+            }
+            case "integration"->System.out.println(json.writeValueAsString(Wave.integrationBlockers(input())));
             case "overview"->System.out.println(json.writeValueAsString(wave.overview()));
             case "route"->System.out.println(json.writeValueAsString(wave.route(args[1])));
             case "recover"->System.out.println(wave.recover(Long.parseLong(args[1])));
@@ -93,6 +108,9 @@ public final class Main {
             case "budget"->System.out.println(json.writeValueAsString(wave.budget(args[1])));
             default->{System.err.println(USAGE);System.exit(2);}
         }
+    }
+    private static String input() throws IOException {
+        return new String(System.in.readNBytes(16_385),StandardCharsets.UTF_8);
     }
     private static String required(Map<String,String> env,String name){
         var v=env.get(name);

@@ -48,6 +48,19 @@ Depois de restaurar um backup, com coordenador e workers parados, execute `recov
 
 A migração V8 é aditiva, mas o binário anterior recusa um banco com ela. Para voltar, restaure o backup anterior à migração.
 
+## Regras de proposta, revisão, análise, experiência e integração
+
+```
+java -jar agent-orchestrator.jar propose <objetivo> <budget> <minutos> < proposta.json
+java -jar agent-orchestrator.jar review <objetivo> LOW|HIGH <revisor> <achados> <correções>
+java -jar agent-orchestrator.jar analyze <budget> < pedido.json
+java -jar agent-orchestrator.jar experience <objetivo>
+java -jar agent-orchestrator.jar invalidate <dono/repo> <sha-atual> [revogado]
+java -jar agent-orchestrator.jar integration < estado.json
+```
+
+Nenhum desses comandos chama modelo, KE ou GitHub. `propose` aceita só `{"tasks":[{"id":"a","dependencies":[]}]}` e cria um objetivo de `fixture.hash`, que ainda exige grant. `analyze` aceita `requestId`, `chain`, `repository`, `commitSha`, `capabilities`, `deadline` e `units`; admitir não reserva orçamento nem executa análise. `integration` aceita `expectedHead`, `actualHead`, `baseCurrent`, `requiredChecks`, `checks` (`name`, `sha`, `success`) e `reviewed`; responde os impedimentos e sempre inclui `AUTHORITY_DENIED`, porque o serviço não tem Git Authority. A migração V9 é aditiva, com o mesmo cuidado de rollback da V8.
+
 ## Planejamento local da AO-22
 
 Com a migração V7 aplicada, use `plan` para criar um objetivo de leitura a partir de SIMPLE, OPENSPEC, ADR ou OPENSPEC_ADR. Um último argumento opcional identifica o objetivo pai. Para exercitar o replanejamento, mantenha somente o coordenador ativo até registrar a revisão. O exemplo usa um orçamento de laboratório já delegado com pelo menos sete unidades disponíveis.

@@ -87,6 +87,39 @@ class WaveServiceTest {
         assertEquals(before,wave.overview());
     }
 
+    @Test void aProposedPlanRunsReviewsAndLeavesInvalidatableExperience(){
+        String budget=name("b"),goal=name("g"),cred=credential(),reviewer="reviewer";
+        wave.delegate(budget,2,Duration.ofHours(1),cred);
+        var proposal="{\"tasks\":[{\"id\":\"a\",\"dependencies\":[]},{\"id\":\"b\",\"dependencies\":[\"a\"]}]}";
+        assertThrows(IllegalArgumentException.class,()->wave.propose(goal,budget,Duration.ofMinutes(5),proposal.replace("\"b\"","\"github.pr\"")));
+        wave.propose(goal,budget,Duration.ofMinutes(5),proposal);
+        var high=br.com.vinicius.orchestrator.domain.ReviewPolicy.Risk.HIGH;
+        assertEquals("TESTS_MISSING",wave.review(goal,high,reviewer,0,0).reason().name());
+        assertTrue(wave.experience(goal).isEmpty());
+        drive(goal,coordinator(),worker(cred));
+        assertEquals("ACCEPT",wave.review(goal,high,reviewer,0,0).next().name());
+        assertEquals("SAME_AUTHOR",wave.review(goal,high,Wave.PRINCIPAL,0,0).reason().name());
+        assertEquals(2,wave.experience(goal).size());
+        assertEquals(0,wave.invalidateExperience(Wave.SOURCE.repository(),Wave.SOURCE.commitSha(),false));
+        assertTrue(wave.invalidateExperience(Wave.SOURCE.repository(),"1".repeat(40),false)>=2);
+        assertTrue(wave.experience(goal).stream().allMatch(e->e.state().name().equals("INVALIDATED")));
+    }
+
+    @Test void analysisIsRefusedOnReplayAcrossInstancesAndIntegrationNeverGrantsAuthority(){
+        String budget=name("b");
+        wave.delegate(budget,2,Duration.ofHours(1),credential());
+        var json="{\"requestId\":\""+UUID.randomUUID()+"\",\"chain\":[\"ke\"],\"repository\":\"fixture/repo\",\"commitSha\":\""+"a".repeat(40)
+            +"\",\"capabilities\":[\"READ\"],\"deadline\":\""+java.time.Instant.now().plusSeconds(60)+"\",\"units\":1}";
+        assertEquals(Optional.empty(),wave.analyze(budget,Wave.analysisRequest(json)));
+        assertEquals("DUPLICATE",new Wave(ds).analyze(budget,Wave.analysisRequest(json)).orElseThrow().name());
+        assertThrows(IllegalArgumentException.class,()->Wave.analysisRequest(json.replace("\"units\":1","\"units\":1,\"extra\":1")));
+        var sha="a".repeat(40);
+        var state="{\"expectedHead\":\""+sha+"\",\"actualHead\":\""+sha+"\",\"baseCurrent\":true,\"requiredChecks\":[\"java\"],"
+            +"\"checks\":[{\"name\":\"java\",\"sha\":\""+sha+"\",\"success\":true}],\"reviewed\":true}";
+        assertEquals("[AUTHORITY_DENIED]",Wave.integrationBlockers(state).toString());
+        assertThrows(IllegalArgumentException.class,()->Wave.integrationBlockers(state.replace("\"reviewed\":true","\"reviewed\":true,\"authorityGranted\":true")));
+    }
+
     @Test void coordinatorAloneNeverDispatches(){
         String budget=name("b"),goal=name("g");
         wave.delegate(budget,1,Duration.ofHours(1),credential());

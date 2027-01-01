@@ -4,6 +4,12 @@ import br.com.vinicius.orchestrator.domain.Contracts;
 import br.com.vinicius.orchestrator.domain.Contracts.*;
 import br.com.vinicius.orchestrator.domain.DeterministicPlanner;
 import br.com.vinicius.orchestrator.persistence.*;
+import br.com.vinicius.orchestrator.domain.AnalysisAdmission;
+import br.com.vinicius.orchestrator.domain.Experience;
+import br.com.vinicius.orchestrator.domain.Integration;
+import br.com.vinicius.orchestrator.domain.ReviewPolicy;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -26,9 +32,11 @@ public final class Wave {
     private final JdbcReportStore reports;
     private final JdbcPrStore prs;
     private final JdbcClaudeStore asks;
+    private final JdbcKnowledgeStore knowledge;
     public Wave(DataSource ds){
         this.plans=new JdbcPlanStore(ds);
         this.ledger=new UsageLedger(ds);
+        this.knowledge=new JdbcKnowledgeStore(ds);
         this.goals=new JdbcGoalStore(ds);this.admission=new JdbcAdmissionStore(ds);this.reports=new JdbcReportStore(ds);this.prs=new JdbcPrStore(ds);this.asks=new JdbcClaudeStore(ds);
     }
     static final String PR_TASK="github.pr", CLAUDE_TASK="claude.ask";
@@ -88,6 +96,96 @@ public final class Wave {
         var expected=new HashMap<String,String>();
         for(var task:plan.tasks())expected.put(task.taskId(),sha256(input(goal,task.taskId())));
         goals.submitAdmissionFixture(TENANT,g,plan,expected);
+    }
+    /**
+     * AO-23: submete um plano proposto por um modelo externo. O serviço não chama modelo; a proposta
+     * passa pela validação estrita e só então vira objetivo de fixture.hash, que ainda exige grant.
+     */
+    public void propose(String goal,String budget,Duration deadline,String json){
+        var g=new Goal(1,goal,null,"wave1",List.of(SOURCE),Set.of(Contracts.Capability.READ),
+            List.of("digest deterministico"),POLICY,budget,Instant.now().plus(deadline));
+        var b=admission.budget(TENANT,budget);
+        var plan=PlanProposal.parse(json,g,WORKSPACE,b.limit()-b.reserved()-b.spent());
+        var expected=new HashMap<String,String>();
+        for(var task:plan.tasks()){
+            if(Set.of(REPORT_TASK,PR_TASK,CLAUDE_TASK).contains(task.taskId()))throw new IllegalArgumentException("tarefa reservada");
+            expected.put(task.taskId(),sha256(input(goal,task.taskId())));
+        }
+        goals.submitAdmissionFixture(TENANT,g,plan,expected);
+    }
+    /** AO-27: próximo passo de uma revisão. Testes só contam como aprovados com objetivo concluído e evidenciado. */
+    public ReviewPolicy.Verdict review(String goal,ReviewPolicy.Risk risk,String reviewer,int findings,int corrections){
+        var state=goals.admissionFixtureStatus(TENANT,goal).state();
+        boolean passed=state==GoalState.COMPLETED&&goals.evidence(TENANT,goal).size()==goals.tasks(TENANT,goal).size();
+        return ReviewPolicy.decide(risk,PRINCIPAL,reviewer,passed,findings,corrections);
+    }
+    /**
+     * AO-29: admite ou recusa uma investigação somente leitura. Não executa análise e não reserva
+     * orçamento; só confere o saldo. Vazio significa admitida.
+     */
+    public Optional<AnalysisAdmission.Refusal> analyze(String budget,AnalysisAdmission.Request request){
+        var b=admission.budget(TENANT,budget);
+        var refused=new AnalysisAdmission().admit(request,Instant.now(),b.limit()-b.reserved()-b.spent());
+        if(refused.isPresent())return refused;
+        return knowledge.remember(TENANT,request.requestId(),request.source(),request.units())
+            ?Optional.empty():Optional.of(AnalysisAdmission.Refusal.DUPLICATE);
+    }
+    /** AO-30: candidatas a partir das evidências. A promoção é do KE. */
+    public List<Experience> experience(String goal){
+        goals.admissionFixtureStatus(TENANT,goal);
+        return knowledge.propose(TENANT,goal);
+    }
+    public int invalidateExperience(String repository,String currentSha,boolean accessRevoked){
+        var source=new Source(repository,currentSha);
+        return knowledge.invalidate(TENANT,source.repository(),source.commitSha(),accessRevoked);
+    }
+    /**
+     * AO-32: conferência antes de integrar. O serviço não tem Git Authority, então a autorização é
+     * sempre negada aqui e o pedido não pode declará-la.
+     */
+    public static Set<Integration.Blocker> integrationBlockers(String json){
+        var n=strict(json,Set.of("expectedHead","actualHead","baseCurrent","requiredChecks","checks","reviewed"));
+        var required=new HashSet<String>();
+        for(var name:n.get("requiredChecks"))required.add(text(name));
+        var checks=new ArrayList<Integration.Check>();
+        for(var c:n.get("checks")){
+            fields(c,Set.of("name","sha","success"));
+            checks.add(new Integration.Check(text(c.get("name")),text(c.get("sha")),bool(c.get("success"))));
+        }
+        return Integration.blockers(new Integration.Request(text(n.get("expectedHead")),text(n.get("actualHead")),
+            bool(n.get("baseCurrent")),required,checks,bool(n.get("reviewed")),false));
+    }
+    /** AO-29: formato do pedido vindo do KE. */
+    public static AnalysisAdmission.Request analysisRequest(String json){
+        var n=strict(json,Set.of("requestId","chain","repository","commitSha","capabilities","deadline","units"));
+        var chain=new ArrayList<String>();
+        for(var c:n.get("chain"))chain.add(text(c));
+        var capabilities=new HashSet<Contracts.Capability>();
+        for(var c:n.get("capabilities"))capabilities.add(Contracts.Capability.valueOf(text(c)));
+        if(!n.get("units").isIntegralNumber())throw new IllegalArgumentException("pedido inválido");
+        return new AnalysisAdmission.Request(UUID.fromString(text(n.get("requestId"))),chain,
+            new Source(text(n.get("repository")),text(n.get("commitSha"))),capabilities,
+            Instant.parse(text(n.get("deadline"))),n.get("units").asLong());
+    }
+    private static JsonNode strict(String json,Set<String> expected){
+        if(json==null||json.length()>16_384)throw new IllegalArgumentException("pedido inválido");
+        try{
+            var root=new ObjectMapper().reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .with(tools.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION).readTree(json);
+            fields(root,expected);
+            return root;
+        }catch(tools.jackson.core.JacksonException e){throw new IllegalArgumentException("pedido inválido");}
+    }
+    private static void fields(JsonNode n,Set<String> expected){
+        if(n==null||!n.isObject()||!new HashSet<>(n.propertyNames()).equals(expected))throw new IllegalArgumentException("pedido inválido");
+    }
+    private static String text(JsonNode n){
+        if(!n.isString())throw new IllegalArgumentException("pedido inválido");
+        return n.asString();
+    }
+    private static boolean bool(JsonNode n){
+        if(!n.isBoolean())throw new IllegalArgumentException("pedido inválido");
+        return n.asBoolean();
     }
     public JdbcPlanStore.Revision replan(String goal,DeterministicPlanner.Change change){
         goals.admissionFixtureStatus(TENANT,goal);
@@ -180,6 +278,7 @@ public final class Wave {
             "journal",journal,"evidence",evidence));
         out.put("ledger",ledger.read(TENANT,goal));
         out.put("plans",plans.history(TENANT,goal));
+        out.put("usageEvents",ledger.goalCalls(TENANT,goal));
         prs.find(TENANT,goal).map(JdbcPrStore.Pr::url).ifPresent(url->out.put("pullRequest",url));
         asks.find(TENANT,goal).ifPresent(run->{
             var claude=new LinkedHashMap<String,Object>();
