@@ -73,6 +73,28 @@ public final class UsageLedger {
             return false;
         });
     }
+    /**
+     * Grava o uso devolvido pelo Claude na operação em andamento do objetivo. O identificador vem da
+     * operação, então repetir não soma. Devolve falso se não houver exatamente uma operação iniciada.
+     */
+    public boolean recordClaude(String tenant,String goal,String usage){
+        var operations=Sql.tx(ds,c->Sql.query(c,"""
+            select a.operation_id from ao_admission a join ao_grant g on g.tenant=a.tenant and g.grant_id=a.grant_id
+            where a.tenant=? and a.goal_id=? and g.tool='claude.ask' and a.state='STARTED'
+            """,r->r.getObject(1,UUID.class),tenant,goal));
+        if(operations.size()!=1)return false;
+        var operation=operations.getFirst();
+        var event=UUID.nameUUIDFromBytes(("claude:"+operation).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return record(tenant,operation,event,Kind.CALL,token(usage,"input_tokens"),token(usage,"output_tokens"));
+    }
+    public record OperationCalls(UUID operationId,Calls calls){}
+    public List<OperationCalls> goalCalls(String tenant,String goal){
+        var operations=Sql.tx(ds,c->Sql.query(c,"""
+            select distinct e.operation_id from ao_usage_event e join ao_admission a using(tenant,operation_id)
+            where e.tenant=? and a.goal_id=? order by 1
+            """,r->r.getObject(1,UUID.class),tenant,goal));
+        return operations.stream().map(o->new OperationCalls(o,calls(tenant,o))).toList();
+    }
     public Calls calls(String tenant,UUID operation){
         return Sql.tx(ds,c->Sql.one(c,"""
             select count(*),case when count(*)=count(input_tokens) then sum(input_tokens) end,

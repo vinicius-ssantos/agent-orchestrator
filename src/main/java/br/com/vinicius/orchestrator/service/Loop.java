@@ -128,6 +128,11 @@ final class Loop {
             .orElseThrow(JdbcAdmissionStore.Denied::new);
         var a=claude.ask(request.prompt(),session);
         asks.finish(Wave.TENANT,request.goal(),a.sessionId(),a.text(),a.outcome(),a.usage());
+        try{new UsageLedger(ds).recordClaude(Wave.TENANT,request.goal(),a.usage());}
+        catch(IllegalStateException e){
+            // A medição não pode descartar a resposta já recebida.
+            errors.increment();System.err.println("uso não registrado goal="+request.goal());
+        }
         if(!a.outcome().equals("ok"))throw new IllegalStateException("claude: "+a.outcome());
         return Wave.sha256(bytes);
     }
