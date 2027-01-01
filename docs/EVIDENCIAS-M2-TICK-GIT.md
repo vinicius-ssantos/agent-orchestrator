@@ -32,3 +32,28 @@ Os cinco checks passaram no head `1aced7d` do PR #64 e, depois das três integra
 
 A prova usa API simulada e um único arquivo autorizado. Ela não cobre o pod da VPS, servidores MCP reais nem checkout aberto. O item principal de AO-12 permanece aberto.
 
+
+## AO-12 — Estouro de recursos (31/12/2026)
+
+O ensaio passou a tentar estourar os limites, em vez de só ler os valores: processos até `EAGAIN`, escrita além do tmpfs até `ENOSPC` e alocação de 1 GiB em processo filho, encerrado pelo OOM killer (com `--memory-swap` igual à memória). Marcador: `AO_RESOURCE_DENIAL_PASS`. Para CPU, quatro processos ocupados precisam aumentar o contador `nr_throttled` do cgroup.
+
+Na máquina de desenvolvimento o Docker usa cgroup v1: as três provas passaram numa cópia temporária sem as leituras de cgroup v2. O ensaio completo vale somente com o resultado do CI no SHA avaliado. O item principal de AO-12 permanece aberto.
+
+## AO-13 — Conferência do aceite (31/12/2026)
+
+| Item do aceite | Teste |
+|---|---|
+| Corrida pelo último orçamento | `lastBudgetUnitRaceAcrossGoals` |
+| Revogação | `deniesMissingExpiredRevokedAndForgedScope`, `revocationDuringExecutionDeniesEgressAndRetainsUnknownUsage`, `recoveryCancelsUnstartedEvenAfterGrantRevocation` |
+| Cancelamento antes e durante a execução | `cancelBeforeStartRefundsOnlyUnspent`, `goalCancellationPreventsStart`, `cancelDuringExecutionRejectsLateResultAndRetainsUnknownUsage` (novo) |
+| Excesso e prazo | `excessIsDeniedWithoutReservation`, `deadlinePassedAfterReserveBlocksStart` |
+| Desconhecido não é zero | `interruptedAdapterDoesNotRetryOrClaimZeroUsage`, `startedUnknownRetainsWriterAndBudgetAcrossRestart` |
+| Sem fallback pago implícito | `runner/claude/test_runner.py::test_refuses_other_billing_modes` e a recusa de chave de API pela imagem no CI |
+
+São provas de laboratório, em unidades sintéticas. Nenhuma mede custo real em um provedor.
+
+## AO-11 e AO-12 — Execução em CI na branch (31/12/2026)
+
+No commit `44a03518d6d29bbccd83e11b7c15fce2a0b1a379`, com gatilho de push temporário para a branch (removido em seguida), os seis checks passaram. Job `fixtures` (164286306036): `AO_RESOURCE_DENIAL_PASS` e `AO_SANDBOX_PASS` com cgroup v2. Job `identidade-cap` (164286305908): as três fases e a limpeza `PASS`, com o CAP em `2e02c81`. Java: 114 testes.
+
+Vale só para esse SHA. A integração exige CI e revisão no SHA do PR. Os itens principais de AO-11 e AO-12 permanecem abertos.

@@ -28,6 +28,15 @@ Somente com o laboratório sintético do CAP, sem credencial real nem chamada pa
 
 Isso não fecha AO-11. Faltam autoridade real, prova de ponta a ponta no SHA e a admissão do uso do CAP nesse escopo pelas regras dele.
 
+## O que ainda impede qualificar o AO-11
+
+- **Autoridade real:** só existe o laboratório sintético. Nenhum processo do serviço configura `CapIdentity`, e não há inscrição, rotação nem guarda de chave de um worker real.
+- **Prova de identidade:** a leitura de metadados consome orçamento e depende de um repositório admitido na tarefa. Ela comprova o worker no momento da chamada, não autoriza a escrita que vem depois.
+- **Alcance:** só o `ExecutorPort` sintético passa pela verificação. `github.pr` e `claude.ask` não a usam.
+- **Leitura e cancelamento:** consultar, inspecionar e listar eventos passaram a exigir identidade verificada, o que consome mais orçamento no CAP. Cancelar trabalho não concluído continua só com a credencial do grant, de propósito: reduz o efeito e precisa funcionar com o CAP fora do ar.
+- **Vínculo:** a tarefa do CAP é fixa na configuração, sem relação com cada grant, e não há reconciliação após restore.
+- **Motivo da recusa:** o AO devolve a mesma negação para qualquer falha e não registra se foi o CAP que recusou ou se ele estava indisponível.
+
 ## Alternativas
 
 Manter somente os grants locais: não atende à identidade externa. Delegar toda a autorização ao CAP: exigiria SHA e ferramentas que o catálogo não tem e duplicaria a autoridade do AO.
@@ -45,4 +54,6 @@ Implementada no laboratório sintético, no commit `73c0ceb`:
 - três testes no PostgreSQL cobrem principal diferente, identidade indisponível e perda entre reserva, despacho e resultado;
 - `scripts/cap_identity_lab.py` passou contra o broker do CAP em `2e02c81`: identidade admitida; recusa de identidade não registrada, certificado de outro worker, chave errada, asserção expirada, tarefa expirada e principal diferente do grant; agente desabilitado; broker indisponível. As recusas conferem orçamento sem reserva nem uso, não o motivo devolvido pelo CAP.
 
-Limites: o roteiro não roda no CI, a imagem do CAP foi construída nesta máquina pela rede com proxy, e cada verificação consome orçamento da tarefa. Nada aqui qualifica identidade de produção nem fecha o AO-11.
+O workflow `cap.yml` passou a executar o roteiro no CI, com o CAP fixado em `2e02c81`; vale como evidência somente o resultado no SHA avaliado.
+
+Limites: a imagem do laboratório depende dos pacotes publicados pelo Alpine no momento da construção, e cada verificação consome orçamento da tarefa. Nada aqui qualifica identidade de produção nem fecha o AO-11.

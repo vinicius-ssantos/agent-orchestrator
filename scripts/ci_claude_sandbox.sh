@@ -11,7 +11,7 @@ digest=$(git --no-replace-objects cat-file blob "$sha:README.md" | sha256sum | c
 image=$(docker image inspect "ao-executor:$sha" --format '{{.Id}}')
 [[ $image =~ ^sha256:[0-9a-f]{64}$ ]]
 id=$(docker create --pull never -i --read-only --network none --ipc none --cap-drop ALL \
-    --security-opt no-new-privileges --user 10001:10001 --memory 768m --cpus 1 --pids-limit 96 \
+    --security-opt no-new-privileges --user 10001:10001 --memory 768m --memory-swap 768m --cpus 1 --pids-limit 96 \
     --tmpfs /tmp/ao-work:rw,noexec,nosuid,nodev,size=96m,mode=0700,uid=10001,gid=10001 \
     --env TMPDIR=/tmp/ao-work --workdir /tmp/ao-work \
     --entrypoint python "$image" -I -B -c "$(cat scripts/fixtures/claude_sandbox.py)" "$digest")

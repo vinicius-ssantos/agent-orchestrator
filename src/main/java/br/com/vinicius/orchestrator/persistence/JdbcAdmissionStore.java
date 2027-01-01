@@ -240,16 +240,19 @@ public final class JdbcAdmissionStore {
     }
     public Result inspect(String credential,UUID operation){
         Objects.requireNonNull(operation);
-        return tx(ds,c->{Auth a=auth(c,credential);return result(requiredRow(c,a,operation));});
+        var who=verifiedPrincipal();
+        return tx(ds,c->{Auth a=auth(c,credential);samePrincipal(who,a);return result(requiredRow(c,a,operation));});
     }
     public List<Event> events(String credential,UUID operation,long after){
         require(after>=0);
-        return tx(ds,c->{Auth a=auth(c,credential);requiredRow(c,a,operation);
+        var who=verifiedPrincipal();
+        return tx(ds,c->{Auth a=auth(c,credential);samePrincipal(who,a);requiredRow(c,a,operation);
             return query(c,"select seq,kind from ao_execution_event where tenant=? and operation_id=? and seq>? order by seq limit 256",r->new Event(r.getLong(1),r.getString(2)),a.tenant(),operation,after);
         });
     }
+    /** Cancelar só reduz o efeito e não exige identidade; ler um resultado concluído exige. */
     public Result cancel(String credential,UUID operation){
-        return tx(ds,c->{
+        Result cancelled=tx(ds,c->{
             Auth a=auth(c,credential);Row r=requiredRow(c,a,operation);
             if(r.state()==Status.RESERVED){
                 require(exec(c,"update ao_budget set reserved_units=reserved_units-1 where tenant=? and budget_id=? and reserved_units>=1",a.tenant(),r.budget())==1);
@@ -261,5 +264,6 @@ public final class JdbcAdmissionStore {
             }
             return result(requiredRow(c,a,operation));
         });
+        return cancelled.status()==Status.COMPLETED?inspect(credential,operation):cancelled;
     }
 }
