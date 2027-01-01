@@ -30,7 +30,7 @@ Isso não fecha AO-11. Faltam autoridade real, prova de ponta a ponta no SHA e a
 ## O que ainda impede qualificar o AO-11
 
 - **Autoridade real:** só existe o laboratório sintético. Nenhum processo do serviço configura `CapIdentity`, e não há inscrição, rotação nem guarda de chave de um worker real.
-- **Prova de identidade:** `identity.verify` comprova o worker no momento da chamada; não autoriza a escrita que vem depois. A operação ainda está numa branch do CAP, sem integração pelo dono nem revisão independente.
+- **Prova de identidade:** `identity.verify` comprova o worker no momento da chamada; não autoriza a escrita que vem depois. A operação está na `main` do CAP; não houve revisão independente registrada aqui.
 - **Custo no CAP:** o log de auditoria é lido inteiro a cada requisição e não é rotacionado; verificações frequentes deixam o broker mais lento. Não medido.
 - **Alcance:** só o `ExecutorPort` sintético passa pela verificação. `github.pr` e `claude.ask` não a usam.
 - **Leitura e cancelamento:** consultar, inspecionar e listar eventos passaram a exigir identidade verificada, uma requisição ao CAP por chamada. Cancelar trabalho não concluído continua só com a credencial do grant, de propósito: reduz o efeito e precisa funcionar com o CAP fora do ar.
@@ -62,4 +62,4 @@ Limites: a imagem do laboratório depende dos pacotes publicados pelo Alpine no 
 
 `CapIdentity` passou a usar `identity.verify` (credential-authority-platform#145), implementada no commit `7061375` do CAP. A operação exige uma tarefa que a liste, consome a asserção e não consome orçamento. Com isso, a seção anterior sobre a leitura de metadados é histórica.
 
-O `cap.yml` fixa esse commit, que está na branch `claude/jolly-cray-3emmph` do CAP. Depois que o dono a integrar, fixar o commit da `main`, principalmente se a integração for por squash.
+O dono integrou a operação pelo credential-authority-platform#146; o `cap.yml` fixa o commit `6b79c74` da `main` do CAP.
