@@ -48,6 +48,13 @@ class WorkspaceTest {
         assertThrows(IllegalArgumentException.class,()->runner.hash("x".getBytes()));
         try(var left=Files.list(root)){assertEquals(0,left.count());}
     }
+    @Test void localCheckCommandParsesStrictlyAndReportsRefusals(){
+        var digest="b".repeat(64);
+        var json="{\"model\":{\"digest\":\""+digest+"\",\"ramBytes\":10,\"vramBytes\":0,\"qualifiedLevel\":1},"
+            +"\"host\":{\"installedDigest\":\""+digest+"\",\"freeRamBytes\":9,\"freeVramBytes\":0},\"requiredLevel\":1}";
+        assertEquals(Set.of(br.com.vinicius.orchestrator.domain.LocalPreflight.Refusal.RAM),Wave.localPreflight(json));
+        assertThrows(IllegalArgumentException.class,()->Wave.localPreflight(json.replace(":9,",":-1,")));
+    }
     @Test void refusesSymlinksUnknownShaAndRemoteSourcesWithoutLeftovers() throws Exception{
         commit();
         var blob=git("hash-object","-w","a.txt");

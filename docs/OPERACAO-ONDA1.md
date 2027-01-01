@@ -119,3 +119,7 @@ Antes de abrir um PR novo, o worker lê o SHA da branch de destino no GitHub, in
 O worker envia título e referência da tarefa, sem o conteúdo do arquivo, a `POST /api/v1/tarefa/contexto` em modo lexical. O limite de resposta é 16 KiB em 3 segundos. O worker confere versão, tarefa, repositório, SHA e geração e inclui até dez referências de caminho e linhas no PR. Ainda cabe ao revisor conferir os trechos no Git. Recusa, indisponibilidade ou resposta inválida deixam o PR sem contexto. A autorização do PR é independente.
 
 Para desligar, remova a configuração do KE e reinicie o worker. Validação local com PostgreSQL e GitHub simulado em `PrServiceTest`, além dos testes de contrato em `KeContextTest`. O piloto com grant real do worker, rede da VPS e medição com e sem KE continua pendente.
+
+## Preflight de modelo local (AO-19)
+
+`java -jar agent-orchestrator.jar local-check < pedido.json` recebe `model` (`digest`, `ramBytes`, `vramBytes`, `qualifiedLevel`), `host` (`installedDigest`, `freeRamBytes`, `freeVramBytes`) e `requiredLevel`, e responde as recusas; lista vazia significa que o modelo pode ser tentado. Os números são os informados: o comando não mede a máquina nem executa inferência. A operação determinística continua funcionando sem modelo.

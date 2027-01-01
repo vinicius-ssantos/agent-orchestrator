@@ -1,5 +1,6 @@
 package br.com.vinicius.orchestrator.service;
 
+import br.com.vinicius.orchestrator.domain.LocalPreflight;
 import br.com.vinicius.orchestrator.domain.Contracts;
 import br.com.vinicius.orchestrator.domain.Contracts.*;
 import br.com.vinicius.orchestrator.domain.DeterministicPlanner;
@@ -157,6 +158,21 @@ public final class Wave {
         }
         return Integration.blockers(new Integration.Request(text(n.get("expectedHead")),text(n.get("actualHead")),
             bool(n.get("baseCurrent")),required,checks,bool(n.get("reviewed")),false));
+    }
+    /** AO-19: pedido de preflight de modelo local. Só compara os números informados; não mede nem executa. */
+    public static Set<LocalPreflight.Refusal> localPreflight(String json){
+        var n=strict(json,Set.of("model","host","requiredLevel"));
+        var model=n.get("model");fields(model,Set.of("digest","ramBytes","vramBytes","qualifiedLevel"));
+        var host=n.get("host");fields(host,Set.of("installedDigest","freeRamBytes","freeVramBytes"));
+        return LocalPreflight.check(
+            new LocalPreflight.Model(text(model.get("digest")),count(model.get("ramBytes")),count(model.get("vramBytes")),
+                Math.toIntExact(count(model.get("qualifiedLevel")))),
+            new LocalPreflight.Host(text(host.get("installedDigest")),count(host.get("freeRamBytes")),count(host.get("freeVramBytes"))),
+            Math.toIntExact(count(n.get("requiredLevel"))));
+    }
+    private static long count(JsonNode n){
+        if(!n.isIntegralNumber()||!n.canConvertToLong()||n.asLong()<0)throw new IllegalArgumentException("pedido inválido");
+        return n.asLong();
     }
     /** AO-29: formato do pedido vindo do KE. */
     public static AnalysisAdmission.Request analysisRequest(String json){

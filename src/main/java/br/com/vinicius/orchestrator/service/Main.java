@@ -35,6 +35,7 @@ public final class Main {
              analyze <budget>   (pedido em JSON na entrada padrão)
              experience <objetivo> | invalidate <dono/repo> <sha-atual> [revogado]
              integration   (estado do PR em JSON na entrada padrão)
+             local-check   (modelo e máquina em JSON na entrada padrão)
              recover <salto-de-fence>   (só depois de restaurar backup, com os workers parados)""";
 
     public static void main(String[] args) throws Exception {
@@ -101,6 +102,7 @@ public final class Main {
                 if(args.length!=3&&!(args.length==4&&args[3].equals("revogado")))throw new IllegalArgumentException(USAGE);
                 System.out.println(wave.invalidateExperience(args[1],args[2],args.length==4));
             }
+            case "local-check"->System.out.println(json.writeValueAsString(Wave.localPreflight(input())));
             case "integration"->System.out.println(json.writeValueAsString(Wave.integrationBlockers(input())));
             case "overview"->System.out.println(json.writeValueAsString(wave.overview()));
             case "route"->System.out.println(json.writeValueAsString(wave.route(args[1])));
