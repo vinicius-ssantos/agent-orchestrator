@@ -16,13 +16,12 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Prova a identidade do worker no broker do CAP (ADR 0012): mTLS e asserção EdDSA de uso único,
- * presas ao certificado e ao corpo. O CAP não tem operação só de verificação, então a prova é uma
- * leitura de metadados admitida para a tarefa configurada; cada verificação consome o orçamento dela.
- * Só HTTP 200 comprova. Desligado: nenhum processo do serviço o configura ainda.
+ * presas ao certificado e ao corpo. Usa {@code identity.verify}, que não lê nada nem consome orçamento
+ * e exige uma tarefa que a liste. Só HTTP 200 com o principal esperado comprova. Desligado: nenhum processo do serviço o configura ainda.
  */
 public final class CapIdentity implements WorkerIdentity {
     public record Settings(URI broker,Path ca,Path certificate,Path tlsKey,Path signingKey,
-                           String issuer,String subject,String audience,String task,long repositoryId) {}
+                           String issuer,String subject,String audience,String task) {}
 
     private static final ObjectMapper JSON=new ObjectMapper();
     private static final Base64.Encoder B64=Base64.getUrlEncoder().withoutPadding();
@@ -37,15 +36,18 @@ public final class CapIdentity implements WorkerIdentity {
 
     @Override public String verify(){
         try{
-            byte[] body=JSON.writeValueAsBytes(Map.of("operation","repo.read_metadata","repository_id",settings.repositoryId()));
+            byte[] body=JSON.writeValueAsBytes(Map.of("operation","identity.verify"));
             var certificate=certificate(settings.certificate());
             var request=HttpRequest.newBuilder(settings.broker().resolve("/v1/operations")).timeout(Duration.ofSeconds(20))
                 .header("Authorization","Bearer "+assertion(body,certificate)).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
             try(var client=HttpClient.newBuilder().sslContext(tls(certificate)).connectTimeout(Duration.ofSeconds(5))
                     .proxy(HttpClient.Builder.NO_PROXY).followRedirects(HttpClient.Redirect.NEVER).build()){
-                int status=client.send(request,HttpResponse.BodyHandlers.discarding()).statusCode();
-                if(status!=200)throw new IllegalStateException("CAP recusou a identidade: HTTP "+status);
+                var response=client.send(request,HttpResponse.BodyHandlers.ofByteArray());
+                if(response.statusCode()!=200)
+                    throw new IllegalStateException("CAP recusou a identidade: HTTP "+response.statusCode());
+                if(!settings.subject().equals(JSON.readTree(response.body()).path("principal").asString("")))
+                    throw new IllegalStateException("CAP respondeu outro principal");
             }
             return settings.subject();
         }catch(InterruptedException e){

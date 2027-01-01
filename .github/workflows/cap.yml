@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vinicius-ssantos/credential-authority-platform
-          ref: 2e02c81455babd4156741bbea11e74967c59378c
+          ref: 7061375984a442a6d387d5d933c75db8d184609a
           path: .cap
           persist-credentials: false
       - run: bash scripts/ci_postgres.sh
