@@ -25,14 +25,13 @@ class GovernanceRulesTest {
         assertEquals(EnumSet.allOf(LocalPreflight.Refusal.class),
             LocalPreflight.check(model,new LocalPreflight.Host("c".repeat(64),99,49),3));
     }
-    @Test void toolsAreRevalidatedAndRevocationIsFinal(){
-        var catalog=new ToolCatalog();catalog.admit("git.read","b".repeat(64));
-        assertTrue(catalog.check("git.read","b".repeat(64)).isEmpty());
-        assertEquals(ToolCatalog.Refusal.CHANGED,catalog.check("git.read","c".repeat(64)).orElseThrow());
-        assertEquals(ToolCatalog.Refusal.UNKNOWN,catalog.check("git.write","b".repeat(64)).orElseThrow());
-        catalog.revoke("git.read");
-        assertEquals(ToolCatalog.Refusal.REVOKED,catalog.check("git.read","b".repeat(64)).orElseThrow());
-        assertThrows(IllegalArgumentException.class,()->catalog.admit("git.read","b".repeat(64)));
+    @Test void toolsAreRevalidatedAndRevocationWinsOverEverything(){
+        var digest="b".repeat(64);
+        assertTrue(ToolCatalog.decide(digest,false,digest).isEmpty());
+        assertEquals(ToolCatalog.Refusal.CHANGED,ToolCatalog.decide(digest,false,"c".repeat(64)).orElseThrow());
+        assertEquals(ToolCatalog.Refusal.UNKNOWN,ToolCatalog.decide(null,false,digest).orElseThrow());
+        assertEquals(ToolCatalog.Refusal.REVOKED,ToolCatalog.decide(digest,true,digest).orElseThrow());
+        assertEquals(ToolCatalog.Refusal.REVOKED,ToolCatalog.decide(null,true,digest).orElseThrow());
     }
     @Test void analysisRefusesRecursionReplayAndWrites(){
         var door=new AnalysisAdmission();var now=Instant.now();var id=UUID.randomUUID();

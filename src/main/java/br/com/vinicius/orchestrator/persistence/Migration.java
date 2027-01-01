@@ -22,7 +22,7 @@ public final class Migration {
         var migrations=List.of(resource("V1__durable_goal.sql"),resource("V2__fixture_admission.sql"),resource("V3__admission_reconciliation.sql"),
             resource("V4__report.sql"),resource("V5__github_pr.sql"),resource("V6__claude.sql"),
             resource("V7__plan_history.sql"),resource("V8__usage_event.sql"),
-            resource("V9__analysis_experience.sql"));
+            resource("V9__analysis_experience.sql"),resource("V10__tool_catalog.sql"));
         Sql.tx(ds,c->{
             try(var st=c.createStatement()){
                 st.setQueryTimeout(30);

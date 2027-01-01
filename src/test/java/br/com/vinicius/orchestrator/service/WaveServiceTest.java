@@ -48,6 +48,17 @@ class WaveServiceTest {
         assertTrue(goals.tasks(Wave.TENANT,goal).stream().allMatch(t->t.attempts()==0));
     }
 
+    @Test void revokedToolStaysRevokedForEveryReplica(){
+        String tool=name("t"),never=name("n"),digest="b".repeat(64);
+        assertTrue(wave.admitTool(tool,digest));
+        assertFalse(wave.admitTool(tool,"c".repeat(64)),"a versão admitida não é trocada");
+        assertTrue(wave.checkTool(tool,digest).isEmpty());
+        wave.revokeTool(tool);wave.revokeTool(never);
+        var other=new Wave(ds);
+        assertEquals("REVOKED",other.checkTool(tool,digest).orElseThrow().name());
+        assertFalse(other.admitTool(never,digest));
+        assertEquals("REVOKED",other.checkTool(never,digest).orElseThrow().name());
+    }
     @Test void coordinatorAndWorkerCompleteDagWithEvidence(){
         String budget=name("b"),goal=name("g"),cred=credential();
         wave.delegate(budget,3,Duration.ofHours(1),cred);

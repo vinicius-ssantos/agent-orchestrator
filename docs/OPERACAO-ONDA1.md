@@ -123,3 +123,7 @@ Para desligar, remova a configuração do KE e reinicie o worker. Validação lo
 ## Preflight de modelo local (AO-19)
 
 `java -jar agent-orchestrator.jar local-check < pedido.json` recebe `model` (`digest`, `ramBytes`, `vramBytes`, `qualifiedLevel`), `host` (`installedDigest`, `freeRamBytes`, `freeVramBytes`) e `requiredLevel`, e responde as recusas; lista vazia significa que o modelo pode ser tentado. Os números são os informados: o comando não mede a máquina nem executa inferência. A operação determinística continua funcionando sem modelo.
+
+## Catálogo de ferramentas (AO-31)
+
+`tool-admit <nome> <sha256-do-esquema>` responde `true` na primeira admissão e `false` se o nome já existe. `tool-check <nome> <sha256>` responde `ADMITTED`, `UNKNOWN`, `CHANGED` ou `REVOKED`. `tool-revoke <nome>` é definitivo, inclusive para nome nunca admitido. O catálogo não concede grant, não executa ferramenta e ainda não é consultado por nenhum executor. A migração V10 é aditiva; um binário anterior recusa um banco já migrado (`migração futura`), então o rollback exige restaurar o backup.

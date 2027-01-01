@@ -33,3 +33,5 @@ Atualizado depois do PR #70 com a ligação ao serviço. Nenhuma destas issues �
 Atualização do AO-12: `WorkspaceCheck` é um runner somente de leitura para o executor sob admissão, que confere um arquivo num SHA exato. O serviço ainda não o seleciona: isso exige uma ferramenta nova no grant (migração e comando) e um repositório real autorizado.
 
 Atualização do AO-28: a recusa do KE passou a ter teste. Continuam pendentes a medição de custo, tempo e descoberta em tarefa real, a revalidação das referências contra o repositório e o grant real do KE.
+
+Atualização do AO-31: o catálogo passou a ser persistido (V10) e operável por `tool-admit`, `tool-check` e `tool-revoke`. Faltam ferramentas reais, um executor que o consulte, egress e idempotência.
