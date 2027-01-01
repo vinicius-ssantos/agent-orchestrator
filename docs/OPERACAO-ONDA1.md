@@ -32,7 +32,7 @@ java -jar agent-orchestrator.jar pause|resume <objetivo>
 java -jar agent-orchestrator.jar budget <budget>
 ```
 
-Nenhum desses comandos consulta modelo. `pause` impede novos despachos; o que já foi despachado continua até concluir ou perder o lease, então confirme com `status`. `resume` só vale para objetivo pausado e dentro do prazo, e não cria grant nem orçamento. Para abandonar o objetivo, use `cancel`. `budget` mostra o limite, as unidades reservadas e as gastas do orçamento inteiro; o consumo por tentativa está em `export`, no campo `ledger`. Unidade reservada sem conclusão pode ser um efeito incerto: não a trate como livre.
+Nenhum desses comandos consulta modelo. `pause` só vale para objetivo já ativado pelo coordenador (antes disso responde "transicao negada") e impede novos despachos; o que já foi despachado continua até concluir ou perder o lease, então confirme com `status`. `resume` só vale para objetivo pausado e dentro do prazo, e não cria grant nem orçamento. Para abandonar o objetivo, use `cancel`. `budget` mostra o limite, as unidades reservadas e as gastas do orçamento inteiro; o consumo por tentativa está em `export`, no campo `ledger`. Unidade reservada sem conclusão pode ser um efeito incerto: não a trate como livre.
 
 ## Planejamento local da AO-22
 
