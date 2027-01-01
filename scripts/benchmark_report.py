@@ -3,6 +3,7 @@
 Cada linha: {"variant","task","success":bool,"seconds":n,"tokens":n|null,"cost":n|null}.
 Consumo ausente continua desconhecido; variantes só são comparadas nas mesmas tarefas.
 """
+import hashlib
 import json
 import statistics
 import sys
@@ -56,8 +57,22 @@ def summarize(runs, baseline):
     return report
 
 
+def registered(runs, plan):
+    """AO-16: só vale o conjunto registrado antes: cada variante em cada tarefa, uma vez, sem extras."""
+    if set(plan) != {"baseline", "variants", "tasks", "model", "limits"} or plan["baseline"] not in plan["variants"]:
+        raise ValueError("pré-registro inválido")
+    expected = sorted((variant, task) for variant in plan["variants"] for task in plan["tasks"])
+    if not expected or sorted((run["variant"], run["task"]) for run in runs) != expected:
+        raise ValueError("execuções diferem do pré-registro")
+    canonical = json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(canonical).hexdigest()
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        sys.exit("uso: benchmark_report.py <execucoes.jsonl> <variante-base>")
-    with open(sys.argv[1], encoding="utf-8") as source:
-        print(json.dumps(summarize(load(source), sys.argv[2]), sort_keys=True, indent=2))
+        sys.exit("uso: benchmark_report.py <execucoes.jsonl> <pre-registro.json>")
+    with open(sys.argv[1], encoding="utf-8") as source, open(sys.argv[2], encoding="utf-8") as registration:
+        runs, plan = load(source), json.load(registration)
+    digest = registered(runs, plan)
+    print(json.dumps({"preregistration_sha256": digest, "variants": summarize(runs, plan["baseline"])},
+                     sort_keys=True, indent=2))

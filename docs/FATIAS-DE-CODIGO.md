@@ -18,3 +18,14 @@ Atualizado depois do PR #70 com a ligação ao serviço. Nenhuma destas issues �
 | AO-36 | agregador de execuções pareadas | `benchmark_report.py` | pré-registro e execuções |
 | AO-37 | visão geral e métricas agregadas | `overview`, `/metrics` | painel visual, consumo por tarefa |
 | AO-38 | SBOM CycloneDX no CI | artefato `sbom` | licenças revisadas, matriz de versões, release |
+
+## PR em ordem (01/01/2027)
+
+| Issue | Entregue | Ligado ao serviço | Falta |
+|---|---|---|---|
+| AO-11 | worker exige a identidade do CAP | sim, com `AO_CAP_*` | instância real do CAP e prova ponta a ponta |
+| AO-12 | checkout descartável por SHA (`Workspace`) | não: regra | executor que o use, workspace real autorizado, política do SDK |
+| AO-16 | pré-registro do benchmark | `benchmark_report.py` | SDK autenticado, cota e execuções |
+| AO-19 | preflight de modelo local | não: regra | hardware, Ollama e comparação |
+| AO-24 | comparação regra × modelo sobre casos rotulados | `decision_report.py` | casos reais e execuções do modelo |
+| AO-31 | catálogo revogável de ferramentas | não: regra, só em memória | ferramentas reais, egress e idempotência |

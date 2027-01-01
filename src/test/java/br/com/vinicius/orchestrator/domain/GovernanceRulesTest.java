@@ -19,6 +19,21 @@ class GovernanceRulesTest {
         assertEquals(ReviewPolicy.Next.CORRECT,ReviewPolicy.decide(r,"a","b",true,1,1).next());
         assertEquals(ReviewPolicy.Next.BLOCK,ReviewPolicy.decide(r,"a","b",true,1,ReviewPolicy.MAX_CORRECTIONS).next());
     }
+    @Test void localModelNeedsExactDigestQualificationAndMemory(){
+        var model=new LocalPreflight.Model("b".repeat(64),100,50,2);
+        assertTrue(LocalPreflight.check(model,new LocalPreflight.Host("b".repeat(64),100,50),2).isEmpty());
+        assertEquals(EnumSet.allOf(LocalPreflight.Refusal.class),
+            LocalPreflight.check(model,new LocalPreflight.Host("c".repeat(64),99,49),3));
+    }
+    @Test void toolsAreRevalidatedAndRevocationIsFinal(){
+        var catalog=new ToolCatalog();catalog.admit("git.read","b".repeat(64));
+        assertTrue(catalog.check("git.read","b".repeat(64)).isEmpty());
+        assertEquals(ToolCatalog.Refusal.CHANGED,catalog.check("git.read","c".repeat(64)).orElseThrow());
+        assertEquals(ToolCatalog.Refusal.UNKNOWN,catalog.check("git.write","b".repeat(64)).orElseThrow());
+        catalog.revoke("git.read");
+        assertEquals(ToolCatalog.Refusal.REVOKED,catalog.check("git.read","b".repeat(64)).orElseThrow());
+        assertThrows(IllegalArgumentException.class,()->catalog.admit("git.read","b".repeat(64)));
+    }
     @Test void analysisRefusesRecursionReplayAndWrites(){
         var door=new AnalysisAdmission();var now=Instant.now();var id=UUID.randomUUID();
         var ok=new AnalysisAdmission.Request(id,List.of("ke"),SOURCE,Set.of(Capability.READ),now.plusSeconds(60),1);
