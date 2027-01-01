@@ -50,6 +50,24 @@ def green(main, get):
     return evidence
 
 
+def status_line(result):
+    """Linha para o STATUS.md a partir de um GO. Não escreve arquivo nem fecha issue."""
+    require(result["verdict"] == "GO", "sem GO")
+    issues = ", ".join(f"#{n}" for n in result["issues"])
+    pulls = ", ".join(f"#{n}" for n in sorted(result["merges"]))
+    return f"- `{result['change']}` qualificada em `{result['sha']}` (PR {pulls}); issues {issues}."
+
+
+def record(path, line):
+    """Acrescenta a linha ao arquivo de estado uma única vez. Não faz commit."""
+    with open(path, "r+", encoding="utf-8") as target:
+        text = target.read()
+        if line in text.splitlines():
+            return False
+        target.write(("" if text.endswith("\n") or not text else "\n") + line + "\n")
+        return True
+
+
 def qualify(change, pulls, get=api, read=git):
     main = get("git/ref/heads/main")["object"]["sha"]
     require(re.fullmatch("[a-f0-9]{40}", main), "referência inválida")
@@ -70,9 +88,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("change")
     parser.add_argument("--pr", type=int, action="append", default=[], help="PR que entregou a change")
+    parser.add_argument("--status-line", action="store_true", help="em caso de GO, imprimir a linha do roadmap")
+    parser.add_argument("--roadmap", help="em caso de GO, acrescentar a linha a este arquivo")
     args = parser.parse_args()
     try:
-        print(json.dumps(qualify(args.change, args.pr), sort_keys=True))
+        result = qualify(args.change, args.pr)
+        if args.roadmap:
+            record(args.roadmap, status_line(result))
+        print(status_line(result) if args.status_line else json.dumps(result, sort_keys=True))
     except Blocked as exc:
         sys.exit(f"BLOCKED: {exc}")
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):

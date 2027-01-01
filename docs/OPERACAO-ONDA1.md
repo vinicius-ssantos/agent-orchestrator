@@ -25,6 +25,29 @@ java -jar agent-orchestrator.jar revoke <grant>
 
 Faça backup antes de `migrate`. O `delegate` imprime o identificador do grant, usado no `revoke`.
 
+## Pausar, retomar e conferir consumo (AO-37)
+
+```
+java -jar agent-orchestrator.jar pause|resume <objetivo>
+java -jar agent-orchestrator.jar budget <budget>
+```
+
+Nenhum desses comandos consulta modelo. `pause` só vale para objetivo já ativado pelo coordenador (antes disso responde "transicao negada") e impede novos despachos; o que já foi despachado continua até concluir ou perder o lease, então confirme com `status`. `resume` só vale para objetivo pausado e dentro do prazo, e não cria grant nem orçamento. Para abandonar o objetivo, use `cancel`. `budget` mostra o limite, as unidades reservadas e as gastas do orçamento inteiro; o consumo por tentativa está em `export`, no campo `ledger`. Unidade reservada sem conclusão pode ser um efeito incerto: não a trate como livre.
+
+## Visão geral, teto de execução e recuperação
+
+```
+java -jar agent-orchestrator.jar overview
+java -jar agent-orchestrator.jar route <budget>
+java -jar agent-orchestrator.jar recover <salto-de-fence>
+```
+
+`overview` mostra contagens por estado e unidades do tenant, sem identificadores; `/metrics` expõe os mesmos números como `ao_goals`, `ao_tasks` e `ao_budget_units`. Cada réplica informa o total do tenant, então não some entre réplicas. `route` só sugere um executor. `AO_MAX_RUNNING` (0 a 256, 0 sem limite) limita as tentativas em execução no tenant; configure o mesmo valor em todos os workers.
+
+Depois de restaurar um backup, com coordenador e workers parados, execute `recover` com um salto maior que tudo o que o banco anterior possa ter emitido. Ele expira os leases restaurados e avança o fence. A reconciliação segue pelo coordenador; efeito incerto continua retendo a unidade. Não restaura grants revogados depois do backup: revogue-os de novo antes de religar.
+
+A migração V8 é aditiva, mas o binário anterior recusa um banco com ela. Para voltar, restaure o backup anterior à migração.
+
 ## Planejamento local da AO-22
 
 Com a migração V7 aplicada, use `plan` para criar um objetivo de leitura a partir de SIMPLE, OPENSPEC, ADR ou OPENSPEC_ADR. Um último argumento opcional identifica o objetivo pai. Para exercitar o replanejamento, mantenha somente o coordenador ativo até registrar a revisão. O exemplo usa um orçamento de laboratório já delegado com pelo menos sete unidades disponíveis.

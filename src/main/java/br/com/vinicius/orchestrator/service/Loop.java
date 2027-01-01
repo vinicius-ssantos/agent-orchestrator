@@ -16,9 +16,12 @@ import java.util.concurrent.atomic.LongAdder;
  * expira e reconcilia); com credencial é o worker, que também reivindica tarefas.
  */
 final class Loop {
-    private final JdbcGoalStore goals;
+    private final DataSource ds;
+    private JdbcGoalStore goals;
     private final JdbcAdmissionStore admission;
-    private final FixtureCoordinator coordinator;
+    private FixtureCoordinator coordinator;
+    private final Duration stepDelay;
+    private final LocalHashExecutor executor;
     private final JdbcReportStore reports;
     private final JdbcPrStore prs;
     private final Capability capability;
@@ -45,6 +48,7 @@ final class Loop {
         return new Loop(ds,worker,credential,stepDelay,null,null,Objects.requireNonNull(claude));
     }
     private Loop(DataSource ds,String worker,String credential,Duration stepDelay,GitHubPr github,KeContext ke,ClaudeClient claude){
+        this.ds=ds;
         this.ke=ke;
         this.claude=claude;
         this.asks=new JdbcClaudeStore(ds);
@@ -53,10 +57,18 @@ final class Loop {
         this.goals=new JdbcGoalStore(ds);
         this.admission=new JdbcAdmissionStore(ds);
         this.reports=new JdbcReportStore(ds);
+        this.stepDelay=stepDelay;
         var executor=claude!=null?new LocalHashExecutor(admission,this::answer)
             :github==null?new LocalHashExecutor(admission):new LocalHashExecutor(admission,bytes->open(github,bytes));
-        this.coordinator=new FixtureCoordinator(goals,executor,()->pause(stepDelay));
+        this.executor=executor;
+        this.coordinator=new FixtureCoordinator(goals,executor,()->pause(this.stepDelay));
         this.worker=worker;this.credential=credential;
+    }
+    /** AO-35: teto de execuções simultâneas no tenant. */
+    Loop limit(int maxRunning){
+        goals=new JdbcGoalStore(ds,maxRunning);
+        coordinator=new FixtureCoordinator(goals,executor,()->pause(stepDelay));
+        return this;
     }
     private static void pause(Duration d){
         try{Thread.sleep(d);}

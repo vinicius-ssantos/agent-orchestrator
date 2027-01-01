@@ -90,6 +90,18 @@ class JdbcAdmissionStoreTest {
         assertThrows(JdbcAdmissionStore.Denied.class,()->executor.reserve(expired.credential(),expired.request()));
         assertEquals(new JdbcAdmissionStore.Budget(1,0,0),store.budget(tenant,budget));
     }
+    @Test void usageEventsAreIdempotentAndMissingCountersStayUnknown(){
+        var f=fixture("goal","r");var reserved=executor.reserve(f.credential(),f.request());
+        var ledger=new UsageLedger(ds);var op=f.request().operationId();var event=UUID.randomUUID();
+        assertTrue(ledger.record(tenant,op,event,UsageLedger.Kind.CALL,10L,2L));
+        assertFalse(ledger.record(tenant,op,event,UsageLedger.Kind.CALL,10L,2L));
+        assertThrows(IllegalStateException.class,()->ledger.record(tenant,op,event,UsageLedger.Kind.CALL,11L,2L));
+        assertEquals(new UsageLedger.Calls(1,10L,2L),ledger.calls(tenant,op));
+        ledger.record(tenant,op,UUID.randomUUID(),UsageLedger.Kind.REVIEW,null,3L);
+        assertEquals(new UsageLedger.Calls(2,null,5L),ledger.calls(tenant,op));
+        executor.start(f.credential(),f.request(),INPUT);
+        assertEquals(1,ledger.history(tenant,"fixture.hash").successes());
+    }
     @Test void lastBudgetUnitRaceAcrossGoals() throws Exception{
         var a=fixture("g1","r1");var b=fixture("g2","r2");
         try(var pool=Executors.newFixedThreadPool(2)){

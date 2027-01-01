@@ -1,4 +1,6 @@
+import os
 import subprocess
+import tempfile
 import unittest
 
 import closure_gate as gate
@@ -90,6 +92,24 @@ class ClosureTest(unittest.TestCase):
             return self.pages[path]
 
         self.blocked("avançou", get=get)
+
+
+class StatusLineTest(unittest.TestCase):
+    def test_only_a_go_produces_a_roadmap_line(self):
+        result = {"verdict": "GO", "change": "c", "sha": "a" * 40, "merges": {7: "b"}, "issues": [3], "checks": {}}
+        self.assertIn("PR #7", gate.status_line(result))
+        with self.assertRaises(gate.Blocked):
+            gate.status_line(dict(result, verdict="BLOCKED"))
+
+    def test_the_line_is_appended_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "STATUS.md")
+            with open(path, "w", encoding="utf-8") as target:
+                target.write("# Estado")
+            self.assertTrue(gate.record(path, "- linha"))
+            self.assertFalse(gate.record(path, "- linha"))
+            with open(path, encoding="utf-8") as source:
+                self.assertEqual(source.read(), "# Estado\n- linha\n")
 
 
 if __name__ == "__main__":

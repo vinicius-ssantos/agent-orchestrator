@@ -29,30 +29,39 @@ class CapIdentityLab {
     private CapIdentity.Settings settings(String subject,String certificate,String key,String task){
         return new CapIdentity.Settings(URI.create("https://broker:8080"),files.resolve("ca.crt"),
             files.resolve(certificate+".crt"),files.resolve(certificate+".tls-key"),files.resolve(key+".pem"),
-            "cap-lab-enrollment",subject,"cap-lab-broker",task,1001);
+            "cap-lab-enrollment",subject,"cap-lab-broker",task);
     }
-    private CapIdentity.Settings enrolled(){return settings("agent-a","agent-a","agent-a","task-read");}
+    private CapIdentity.Settings enrolled(){return settings("agent-a","agent-a","agent-a","task-verify");}
 
     @Test void phase() throws Exception{
         try(var ds=PostgresFixture.open()){
             Migration.apply(ds);
             if(phase.equals("enrolled")){
                 run(ds,new CapIdentity(enrolled()),true);
-                run(ds,new CapIdentity(settings("rogue","rogue","rogue","task-read")),false);
-                run(ds,new CapIdentity(settings("agent-a","agent-b","agent-a","task-read")),false);
-                run(ds,new CapIdentity(settings("agent-a","agent-a","rogue","task-read")),false);
-                run(ds,new CapIdentity(settings("agent-a","agent-a","agent-a","task-expired")),false);
+                run(ds,new CapIdentity(settings("rogue","rogue","rogue","task-verify")),false);
+                run(ds,new CapIdentity(settings("agent-a","agent-b","agent-a","task-verify")),false);
+                run(ds,new CapIdentity(settings("agent-a","agent-a","rogue","task-verify")),false);
+                run(ds,new CapIdentity(settings("agent-a","agent-a","agent-a","task-verify-expired")),false);
                 run(ds,new CapIdentity(enrolled(),Clock.offset(Clock.systemUTC(),Duration.ofMinutes(-5))),false);
+                // Tarefa que não lista identity.verify não comprova identidade.
+                run(ds,new CapIdentity(settings("agent-a","agent-a","agent-a","task-read")),false);
                 // Identidade válida, mas não é o principal do grant.
-                run(ds,new CapIdentity(settings("agent-b","agent-b","agent-b","task-beta")),false);
-                assertEquals("agent-b",new CapIdentity(settings("agent-b","agent-b","agent-b","task-beta")).verify());
+                run(ds,new CapIdentity(settings("agent-b","agent-b","agent-b","task-verify-beta")),false);
+                refusedWith("HTTP 4",settings("rogue","rogue","rogue","task-verify"));
+                assertEquals("agent-b",new CapIdentity(settings("agent-b","agent-b","agent-b","task-verify-beta")).verify());
             }else{
                 // disabled ou unavailable
                 run(ds,new CapIdentity(enrolled()),false);
+                refusedWith(phase.equals("disabled")?"HTTP 4":"indisponível",enrolled());
             }
         }
     }
 
+    /** O log precisa distinguir recusa do CAP de falta de resposta. */
+    private static void refusedWith(String reason,CapIdentity.Settings settings){
+        var error=assertThrows(IllegalStateException.class,()->new CapIdentity(settings).verify());
+        assertTrue(error.getMessage().contains(reason),error.getMessage());
+    }
     /** Grant do principal agent-a; confere no banco que a recusa não reserva nem despacha. */
     private void run(javax.sql.DataSource ds,CapIdentity identity,boolean admitted){
         String tenant="t-"+UUID.randomUUID(),budget="b-"+UUID.randomUUID(),id="g";
