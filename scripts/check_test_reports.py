@@ -10,7 +10,7 @@ MINIMUM = {
     "persistence.JdbcAdmissionStoreTest": 29, "service.WaveServiceTest": 21,
     "service.PrServiceTest": 7, "service.ClaudeServiceTest": 5,
     "domain.DeterministicPlannerTest": 7, "persistence.JdbcPlanStoreTest": 11,
-    "service.ClaudeClientTest": 3, "service.KeContextTest": 5, "service.AdvisorUsageTest": 1,
+    "service.ClaudeClientTest": 3, "service.KeContextTest": 6, "service.AdvisorUsageTest": 1,
     "domain.GovernanceRulesTest": 6, "service.WorkspaceTest": 4, "service.PlanProposalTest": 2,
 }
 
