@@ -37,6 +37,17 @@ class WorkspaceTest {
         }
         try(var left=Files.list(root)){assertEquals(List.of(keep),left.toList());}
     }
+    @Test void checkRunnerOnlyAnswersWhenTheFileMatchesAtThatSha() throws Exception{
+        var sha=commit();
+        var root=Files.createDirectory(temp.resolve("root"));
+        var runner=new WorkspaceCheck(root,repository);
+        var ok=(sha+"\na.txt\n"+Wave.sha256("fixture".getBytes())).getBytes();
+        assertEquals(Wave.sha256(ok),runner.hash(ok));
+        var other=(sha+"\na.txt\n"+"0".repeat(64)).getBytes();
+        assertThrows(IllegalStateException.class,()->runner.hash(other));
+        assertThrows(IllegalArgumentException.class,()->runner.hash("x".getBytes()));
+        try(var left=Files.list(root)){assertEquals(0,left.count());}
+    }
     @Test void refusesSymlinksUnknownShaAndRemoteSourcesWithoutLeftovers() throws Exception{
         commit();
         var blob=git("hash-object","-w","a.txt");
