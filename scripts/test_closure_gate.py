@@ -92,5 +92,13 @@ class ClosureTest(unittest.TestCase):
         self.blocked("avançou", get=get)
 
 
+class StatusLineTest(unittest.TestCase):
+    def test_only_a_go_produces_a_roadmap_line(self):
+        result = {"verdict": "GO", "change": "c", "sha": "a" * 40, "merges": {7: "b"}, "issues": [3], "checks": {}}
+        self.assertIn("PR #7", gate.status_line(result))
+        with self.assertRaises(gate.Blocked):
+            gate.status_line(dict(result, verdict="BLOCKED"))
+
+
 if __name__ == "__main__":
     unittest.main()

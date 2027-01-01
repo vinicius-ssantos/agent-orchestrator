@@ -6,11 +6,12 @@ from xml.etree import ElementTree as ET
 PREFIX = "br.com.vinicius.orchestrator."
 MINIMUM = {
     "domain.ArchitectureTest": 2, "domain.ContractTest": 5, "domain.DagTest": 2, "domain.EconomicRouterTest": 7,
-    "domain.TaskLifecycleTest": 4, "persistence.JdbcGoalStoreTest": 12,
-    "persistence.JdbcAdmissionStoreTest": 28, "service.WaveServiceTest": 16,
+    "domain.TaskLifecycleTest": 4, "persistence.JdbcGoalStoreTest": 14,
+    "persistence.JdbcAdmissionStoreTest": 29, "service.WaveServiceTest": 17,
     "service.PrServiceTest": 7, "service.ClaudeServiceTest": 5,
     "domain.DeterministicPlannerTest": 7, "persistence.JdbcPlanStoreTest": 11,
     "service.ClaudeClientTest": 3, "service.KeContextTest": 5, "service.AdvisorUsageTest": 1,
+    "domain.GovernanceRulesTest": 4, "service.PlanProposalTest": 2,
 }
 
 

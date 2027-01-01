@@ -57,6 +57,40 @@ public final class UsageLedger {
         return new Snapshot(goal,List.copyOf(rows),spent,reserved,subscription?input:null,subscription?output:null);
     }
 
+    public enum Kind { CALL, REVIEW, ADVISOR }
+    /** Totais por operação. Um contador ausente em qualquer evento torna o total desconhecido. */
+    public record Calls(long events,Long inputTokens,Long outputTokens){}
+    /** Evento de uso, inclusive tardio. Repetir o mesmo evento não soma; repetir com outro valor é conflito. */
+    public boolean record(String tenant,UUID operation,UUID event,Kind kind,Long inputTokens,Long outputTokens){
+        return Sql.tx(ds,c->{
+            if(Sql.exec(c,"insert into ao_usage_event values(?,?,?,?,?,?) on conflict do nothing",
+                    tenant,operation,event,kind.name(),inputTokens,outputTokens)==1)return true;
+            var same=Sql.count(c,"""
+                select count(*) from ao_usage_event where tenant=? and operation_id=? and event_id=? and kind=?
+                and input_tokens is not distinct from ?::bigint and output_tokens is not distinct from ?::bigint
+                """,tenant,operation,event,kind.name(),inputTokens,outputTokens);
+            if(same!=1)throw new IllegalStateException("evento de uso divergente");
+            return false;
+        });
+    }
+    public Calls calls(String tenant,UUID operation){
+        return Sql.tx(ds,c->Sql.one(c,"""
+            select count(*),case when count(*)=count(input_tokens) then sum(input_tokens) end,
+                   case when count(*)=count(output_tokens) then sum(output_tokens) end
+            from ao_usage_event where tenant=? and operation_id=?
+            """,r->new Calls(r.getLong(1),number(r.getBigDecimal(2)),number(r.getBigDecimal(3))),tenant,operation));
+    }
+    private static Long number(java.math.BigDecimal value){return value==null?null:value.longValueExact();}
+
+    /** AO-21: consumo observado de uma ferramenta. Resultado desconhecido não vira custo zero. */
+    public br.com.vinicius.orchestrator.domain.EconomicRouter.History history(String tenant,String tool){
+        return Sql.tx(ds,c->Sql.one(c,"""
+            select count(*) filter(where a.state='COMPLETED'),count(a.observed_units) filter(where a.state<>'CANCELLED'),
+                   count(*) filter(where a.state='UNKNOWN'),coalesce(sum(a.observed_units),0)
+            from ao_admission a join ao_grant g on g.tenant=a.tenant and g.grant_id=a.grant_id
+            where a.tenant=? and g.tool=?
+            """,r->new br.com.vinicius.orchestrator.domain.EconomicRouter.History(r.getLong(1),r.getLong(2),r.getLong(3),r.getLong(4)),tenant,tool));
+    }
     private static Long add(Long total,Long value){
         if(total==null||value==null)return null;
         return Math.addExact(total,value);

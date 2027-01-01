@@ -35,6 +35,23 @@ class JdbcGoalStoreTest {
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
         while(s.expire(tenant,goal)==0){if(System.nanoTime()>deadline)fail("lease nao expirou");Thread.sleep(50);}
     }
+    @Test void runningLimitHoldsAcrossGoalsAndReplicas(){
+        var s=new JdbcGoalStore(ds,1);init(s,"g1",t("a","r1",2));init(s,"g2",t("a","r2",2));
+        admit(s,"g1","a");admit(s,"g2","a");
+        claim(s,"g1",LONG);
+        assertTrue(new JdbcGoalStore(ds,1).claimFixture(tenant,"g2","other",LONG).isEmpty());
+        assertTrue(store().claimFixture(tenant,"g2","other",LONG).isPresent());
+        assertThrows(IllegalArgumentException.class,()->new JdbcGoalStore(ds,-1));
+    }
+    @Test void restoreFencingInvalidatesOldLeasesAndMovesTheFenceForward() throws Exception{
+        var s=store();init(s,"g",t("a","r",2));admit(s,"g","a");
+        var old=claim(s,"g",LONG);
+        assertTrue(s.fenceAfterRestore(1000)>=1);
+        assertThrows(IllegalStateException.class,()->s.recordFixtureReceipt(old));
+        assertThrows(IllegalStateException.class,()->s.heartbeat(old,LONG));
+        init(s,"g2",t("a","r2",1));admit(s,"g2","a");
+        assertTrue(claim(s,"g2",LONG).fence()>old.fence()+1000);
+    }
     @Test void restartScopeDagAndReplay(){
         var s=store();var g=goal("g");var p=new Plan(1,"g",1,List.of(t("a","r1",2),t("b","r2",2,"a")));
         var submitted=s.submitFixture(tenant,g,p);

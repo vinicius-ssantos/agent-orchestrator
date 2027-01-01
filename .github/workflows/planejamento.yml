@@ -16,6 +16,7 @@ jobs:
         run: |
           python3 -B -O scripts/test_evidence_gate.py
           python3 -B -O scripts/test_closure_gate.py
+          python3 -B -O scripts/test_benchmark_report.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

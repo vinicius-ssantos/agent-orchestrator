@@ -18,7 +18,13 @@ import static br.com.vinicius.orchestrator.persistence.Sql.*;
 public final class JdbcGoalStore {
     private final DataSource ds;
     private final ObjectMapper json=new ObjectMapper();
-    public JdbcGoalStore(DataSource ds){this.ds=Objects.requireNonNull(ds);}
+    /** AO-35: teto de tentativas em execução por tenant, valendo entre réplicas. Zero não limita. */
+    private final int maxRunning;
+    public JdbcGoalStore(DataSource ds){this(ds,0);}
+    public JdbcGoalStore(DataSource ds,int maxRunning){
+        if(maxRunning<0||maxRunning>256)throw new IllegalArgumentException("limite de execução 0..256");
+        this.ds=Objects.requireNonNull(ds);this.maxRunning=maxRunning;
+    }
     private static String id(String s){if(s==null||!s.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,95}"))throw new IllegalArgumentException("id invalido");return s;}
     public record GoalView(GoalState state,long version,long eventSeq){}
     public record TaskView(String taskId,TaskState state,long version,int attempts,UUID attemptId){}
@@ -196,6 +202,11 @@ public final class JdbcGoalStore {
         return tx(ds,c->{
             G g=lockGoal(c,tenant,goal);active(g,now(c));
             if(configured!=null)cas(g.mode().equals("ADMISSION_FIXTURE"));
+            if(maxRunning>0){
+                // Serializa a contagem entre réplicas até o commit.
+                one(c,"select 1 from (select pg_advisory_xact_lock(hashtext(?))) x",r->r.getInt(1),"ao.claim:"+tenant);
+                if(count(c,"select count(*) from ao_task where tenant=? and state='RUNNING'",tenant)>=maxRunning)return Optional.empty();
+            }
             String eligible=configured==null?"state='ADMITTED'":"state in ('READY','ADMITTED')";
             var ts=query(c,"select "+TCOL+" from ao_task where tenant=? and goal_id=? and "+eligible+" and attempts<max_attempts and available_at<=clock_timestamp() order by priority desc,available_at,task_id for update skip locked",JdbcGoalStore::taskRow,tenant,goal);
             for(T t:ts){
@@ -410,6 +421,29 @@ public final class JdbcGoalStore {
     public record Evidence(String taskId,UUID attemptId,String digest,String verifier){}
     public List<Evidence> evidence(String tenant,String goal){
         return tx(ds,c->{lockGoal(c,tenant,goal);return query(c,"select task_id,attempt_id,digest,verifier from ao_evidence where tenant=? and goal_id=? order by task_id",r->new Evidence(r.getString(1),r.getObject(2,UUID.class),r.getString(3),r.getString(4)),tenant,goal);});
+    }
+    /**
+     * AO-34: depois de restaurar um backup, invalida os leases restaurados e avança o fence além do que
+     * o banco anterior possa ter emitido. A reconciliação segue pelo tick normal. Rodar com workers parados.
+     */
+    public int fenceAfterRestore(long jump){
+        if(jump<1||jump>1_000_000_000_000L)throw new IllegalArgumentException("salto inválido");
+        return tx(ds,c->{
+            one(c,"select setval('ao_fence_seq',nextval('ao_fence_seq')+?)",r->r.getLong(1),jump);
+            return exec(c,"update ao_attempt set lease_until=clock_timestamp() where state='RUNNING' and lease_until>clock_timestamp()");
+        });
+    }
+    /** AO-37: contagens agregadas, sem identificadores, para painel e métricas. */
+    public record Overview(Map<String,Long> goals,Map<String,Long> tasks,long limitUnits,long reservedUnits,long spentUnits){}
+    public Overview overview(String tenant){
+        return tx(ds,c->{
+            var goals=new TreeMap<String,Long>();var tasks=new TreeMap<String,Long>();
+            query(c,"select state,count(*) from ao_goal where tenant=? group by state",r->goals.put(r.getString(1),r.getLong(2)),id(tenant));
+            query(c,"select state,count(*) from ao_task where tenant=? group by state",r->tasks.put(r.getString(1),r.getLong(2)),tenant);
+            long[] units=one(c,"select coalesce(sum(limit_units),0),coalesce(sum(reserved_units),0),coalesce(sum(spent_units),0) from ao_budget where tenant=?",
+                r->new long[]{r.getLong(1),r.getLong(2),r.getLong(3)},tenant);
+            return new Overview(goals,tasks,units[0],units[1],units[2]);
+        });
     }
     /** Journal completo, paginado por sequência; não altera a outbox. */
     public List<Event> journal(String tenant,String goal,long after){

@@ -28,7 +28,9 @@ public final class Main {
              replan <objetivo> <revisão> <sequência> <uuid> CONTRACT_CHANGED|EVIDENCE_REJECTED|NO_PROGRESS <tarefa>
              report <objetivo> <budget> <minutos>   (linhas "nome;AAAA-MM-DD" na entrada padrão)
              status <objetivo> | export <objetivo> | cancel <objetivo>
-             pause <objetivo> | resume <objetivo> | budget <budget>""";
+             pause <objetivo> | resume <objetivo> | budget <budget>
+             overview | route <budget>
+             recover <salto-de-fence>   (só depois de restaurar backup, com os workers parados)""";
 
     public static void main(String[] args) throws Exception {
         if(args.length==0){System.err.println(USAGE);System.exit(2);}
@@ -40,19 +42,19 @@ public final class Main {
         var json=new ObjectMapper();
         switch(args[0]){
             case "migrate"->Migration.apply(ds);
-            case "coordinator"->serve(new Loop(ds,"coordinator",null,Duration.ZERO),env);
+            case "coordinator"->serve(new Loop(ds,"coordinator",null,Duration.ZERO),env,wave);
             case "worker"->{
                 long delay=Long.parseLong(env.getOrDefault("AO_STEP_DELAY_MS","0"));
                 if(delay<0||delay>120_000)throw new IllegalArgumentException("AO_STEP_DELAY_MS 0..120000");
                 var claudeUrl=env.get("AO_CLAUDE_URL");
                 if(claudeUrl!=null&&!claudeUrl.isBlank()){
-                    serve(Loop.forClaude(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),new ClaudeClient(claudeUrl)),env);
+                    serve(Loop.forClaude(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),new ClaudeClient(claudeUrl)).limit(maxRunning(env)),env,wave);
                     return;
                 }
                 var token=env.get("AO_GITHUB_TOKEN");
                 var github=token==null||token.isBlank()?null
                     :new GitHubPr(env.getOrDefault("AO_GITHUB_API","https://api.github.com"),token,env.get("AO_GITHUB_PROXY"));
-                serve(new Loop(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),github,github==null?null:KeContext.fromEnv(env)),env);
+                serve(new Loop(ds,required(env,"AO_WORKER_ID"),required(env,"AO_GRANT_CREDENTIAL"),Duration.ofMillis(delay),github,github==null?null:KeContext.fromEnv(env)).limit(maxRunning(env)),env,wave);
             }
             case "delegate"->System.out.println(wave.delegate(args[1],Long.parseLong(args[2]),
                 Duration.ofHours(Long.parseLong(args[3])),required(env,"AO_GRANT_CREDENTIAL")));
@@ -83,6 +85,9 @@ public final class Main {
             case "status"->System.out.println(json.writeValueAsString(wave.status(args[1])));
             case "export"->System.out.println(json.writeValueAsString(wave.export(args[1])));
             case "cancel"->wave.cancel(args[1]);
+            case "overview"->System.out.println(json.writeValueAsString(wave.overview()));
+            case "route"->System.out.println(json.writeValueAsString(wave.route(args[1])));
+            case "recover"->System.out.println(wave.recover(Long.parseLong(args[1])));
             case "pause"->System.out.println(wave.pause(args[1]));
             case "resume"->System.out.println(wave.resume(args[1]));
             case "budget"->System.out.println(json.writeValueAsString(wave.budget(args[1])));
@@ -94,7 +99,10 @@ public final class Main {
         if(v==null||v.isBlank())throw new IllegalStateException("variavel ausente: "+name);
         return v;
     }
-    private static void serve(Loop loop,Map<String,String> env) throws IOException, InterruptedException {
+    private static int maxRunning(Map<String,String> env){
+        return Integer.parseInt(env.getOrDefault("AO_MAX_RUNNING","0"));
+    }
+    private static void serve(Loop loop,Map<String,String> env,Wave wave) throws IOException, InterruptedException {
         var stop=new CountDownLatch(1);
         var done=new CountDownLatch(1);
         var lastPass=new long[]{0};
@@ -108,6 +116,15 @@ public final class Main {
             var out=new StringBuilder("# TYPE ao_ticks_total counter\n");
             loop.ticks.forEach((k,v)->out.append("ao_ticks_total{outcome=\"").append(k).append("\"} ").append(v.sum()).append('\n'));
             out.append("# TYPE ao_errors_total counter\nao_errors_total ").append(loop.errors.sum()).append('\n');
+            var o=wave.overview();
+            out.append("# TYPE ao_goals gauge\n");
+            o.goals().forEach((k,v)->out.append("ao_goals{state=\"").append(k).append("\"} ").append(v).append('\n'));
+            out.append("# TYPE ao_tasks gauge\n");
+            o.tasks().forEach((k,v)->out.append("ao_tasks{state=\"").append(k).append("\"} ").append(v).append('\n'));
+            out.append("# TYPE ao_budget_units gauge\n");
+            out.append("ao_budget_units{kind=\"limit\"} ").append(o.limitUnits()).append('\n');
+            out.append("ao_budget_units{kind=\"reserved\"} ").append(o.reservedUnits()).append('\n');
+            out.append("ao_budget_units{kind=\"spent\"} ").append(o.spentUnits()).append('\n');
             respond(x,200,out.toString());
         });
         http.start();

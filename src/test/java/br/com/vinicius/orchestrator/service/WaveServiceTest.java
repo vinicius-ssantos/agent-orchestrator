@@ -77,6 +77,16 @@ class WaveServiceTest {
         assertThrows(IllegalStateException.class,()->wave.resume(goal));
     }
 
+    @Test void overviewAndSuggestionReadStateWithoutDispatching(){
+        String budget=name("b"),goal=name("g");
+        wave.delegate(budget,2,Duration.ofHours(1),credential());
+        wave.submit(goal,budget,Duration.ofMinutes(5),List.of("a"));
+        var before=wave.overview();
+        assertTrue(before.goals().get("PLANNED")>=1);
+        assertEquals(Optional.of("fixture.hash"),wave.route(budget).chosen());
+        assertEquals(before,wave.overview());
+    }
+
     @Test void coordinatorAloneNeverDispatches(){
         String budget=name("b"),goal=name("g");
         wave.delegate(budget,1,Duration.ofHours(1),credential());
